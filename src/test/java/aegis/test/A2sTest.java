@@ -432,17 +432,24 @@ public final class A2sTest {
         Object data = Json.parse(FORECAST_JSON);
         check(JmaForecast.forecastAreaCode(data, "南部").equals("100010"), "forecast area code");
         check(JmaForecast.forecastAreaCode(data, "存在しない").isEmpty(), "forecast area code missing");
-        Event ev = JmaForecast.parseForecast(data, TAKASAKI);
+        // 🕐 parseForecast は降水確率の経過枠フィルタと気温の日付振り分けに基準時刻を
+        // 使うため、固定日時フィクスチャ（2026-11-28）の検証は実行日で結果が変わる。
+        // 基準時刻をフィクスチャ当日の 13:00 に固定する（この時刻では 6〜12時枠が
+        // 経過済みで落ち、12〜18時枠が残る。時刻依存テストの固定時刻化。DESIGN.md 判断記録9）
+        LocalDateTime forecastNow = LocalDateTime.of(2026, 11, 28, 13, 0);
+        Event ev = JmaForecast.parseForecast(data, TAKASAKI, forecastNow);
         check(ev!= null, "forecast parsed");
         contains(ev.body, "高崎: 今日 晴れ", "forecast today weather");
         contains(ev.body, "明日 曇り", "forecast tomorrow weather");
         contains(ev.body, "降水確率:", "forecast pops present");
+        contains(ev.body, "12〜18時20%", "forecast pops keeps unexpired slot");
+        notContains(ev.body, "6〜12時10%", "forecast pops drops expired slot");
         contains(ev.body, "気温（前橋）: 今日 5〜15℃ / 明日 6〜16℃", "forecast temps by date");
         contains(ev.body, "出典: 概況・降水確率・気温は気象庁", "forecast source role note");
         check(ev.source.equals("気象庁（前橋地方気象台）"), "forecast source office");
         // 📝 区域が一致しない地点は先頭区域＋注記
         Location nowhere = new Location("未知", 0, 0, "100000", "西部");
-        Event fev = JmaForecast.parseForecast(data, nowhere);
+        Event fev = JmaForecast.parseForecast(data, nowhere, forecastNow);
         contains(fev.body, "注: 指定区域（西部）と一致しないため", "forecast fallback note");
         // 🕐 降水確率の時刻フィルタ: 2026-11-28 13:00 時点では 06〜12時枠（終了12時）は経過済み
         String pops = JmaForecast.popsText(data, "100010", LocalDateTime.of(2026, 11, 28, 13, 0));
