@@ -96,8 +96,13 @@ String estDepthStr = estDepth == 0? "推定深さごく浅い"
 body.append("推定震源: ").append(hypoName)
 .append(" / ").append(estDepthStr)
 .append(" / 推定最大震度 ").append(estScale > 0? Scale.toStr(estScale): "不明")
-.append(" / ").append(estMag < 0? "推定M不明": "推定M" + estMag)
-.append(" / 発表: ").append(Json.str(item.get("time")));
+.append(" / ").append(estMag < 0? "推定M不明": "推定M" + estMag);
+// 🕐 発生時刻 (originTime) も本文に出す (Aegis 系共通仕様: 地震・EEW は
+// 発生・発表の両方を表示する。従来は発表のみで、発生時刻は同一視と
+// 到達予想にだけ使っていた。原表記が無い電文では節ごと落とす。段階 5)
+String originTime = Json.str(eq.get("originTime"));
+if (!originTime.isEmpty()) body.append(" / 発生: ").append(originTime);
+body.append(" / 発表: ").append(Json.str(item.get("time")));
 if (serial > 0) body.append(" / 第").append(serial).append("報");
 if (fin &&!cancel) body.append(" / 最終報");
 if (assumption) body.append(" / 仮定震源要素による推定");

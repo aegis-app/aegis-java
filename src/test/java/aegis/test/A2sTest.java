@@ -195,6 +195,9 @@ public final class A2sTest {
         check(ev.title.equals("緊急地震速報（警報） テスト沖"), "eew warn title");
         check(ev.isWarn && ev.serial == 2, "eew warn flag and serial");
         contains(ev.body, "推定震源: テスト沖", "eew body estimation header");
+        // 🕐 発生・発表の両方を本文に出す (共通仕様・段階 5 で追加)
+        contains(ev.body, "発生: 2026/11/28 09:00:00", "eew origin time in body");
+        contains(ev.body, "発表: 2026/11/28 09:00:10", "eew announced time in body");
         contains(ev.body, "第2報", "eew serial in body");
         contains(ev.body, "地域別予想震度（推定）: 群馬県南部 5弱程度以上", "eew area scale with scaleTo 99");
         contains(ev.body, "高崎: 予想震度5弱（推定）", "eew location forecast");
