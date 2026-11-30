@@ -11,7 +11,9 @@
 
 AEGIS (Java) is a disaster-information client in the Aegis family. It
 receives earthquake, EEW (Earthquake Early Warning), tsunami, weather
-warning, and typhoon information from **A.A.S (A2S)** — the family's
+warning, and typhoon information — plus flood, sediment, tornado,
+record-rain, linear-rain, volcano, river, dam, heat, and evacuation
+(all 15 event kinds) — from **A.A.S (A2S)** — the family's
 alert hub — and delivers briefings and notifications. Weather forecasts
 (JMA / Open-Meteo), NHK news, and rain radar are fetched directly, as
 before.
@@ -50,14 +52,14 @@ before.
 - The token is read **only** from `config.json` (`a2s_url` /
   `a2s_token`) or the `A2S_URL` / `A2S_TOKEN` environment variables
   (environment wins). No token is ever written in source code.
-- Without A2S configured, quake / EEW / tsunami / warning / typhoon
-  information is not available (weather, news, and radar still work).
+- Without A2S configured, information for the 15 A2S event kinds is
+  not available (weather, news, and radar still work).
 
 ## Quick start
 
 ```bash
 ./build.sh            # full build: compile + unit tests + aegis.jar (Windows: build.bat)
-./run.sh unittest     # unit tests only (352 checks, network-free; also run by build.sh)
+./run.sh unittest     # unit tests only (475 checks, network-free; also run by build.sh)
 ./run.sh test         # self-diagnostics (connects to the real sources)
 ./run.sh test-notify  # send one test notification
 ./run.sh now          # briefing right now
