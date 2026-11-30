@@ -114,7 +114,12 @@ public final class A2sClient {
             case "eew", "warning", "typhoon" -> {
                 for (Map<String, Object> e : evs) out.addAll(A2sConvert.convertEvent(e, locations));
             }
-            default -> { }
+            // 📋 警報系10種別も変換入口は共通 (convertEvent → AdvisoryParser)
+            default -> {
+                if (aegis.parse.AdvisoryParser.isAdvisoryKind(kind)) {
+                    for (Map<String, Object> e : evs) out.addAll(A2sConvert.convertEvent(e, locations));
+                }
+            }
         }
         return out;
     }
@@ -146,5 +151,39 @@ public final class A2sClient {
     // 🌀 台風の直近イベント（台風ごとに1件）
     public static List<Event> fetchTyphoons(String baseUrl, String token) throws Exception {
         return fetchKind(baseUrl, token, "typhoon", 10, List.of());
+    }
+
+    // ----------------------------------------
+    // 📋 警報系10種別 (段階 4 で追加)
+    // ----------------------------------------
+    // 📌 REST はハブの現在保持分 (スナップショット型の種別は有効集合)
+    // を返すため、件数上限は種別ごとに持つ。河川・ダムはハブ側が
+    // 「状態遷移のときだけ SSE 配信」する種別で、REST の現在値一覧を
+    // そのまま通知へ流すと観測所の数だけ初回通知が飛ぶため、REST
+    // ポーリングの対象外とし SSE でのみ受ける (DESIGN.md 判断記録 10)
+    public static final Map<String, Integer> ADVISORY_FETCH_LIMITS = Map.of(
+            "flood", 20, "sediment", 300, "tornado", 20, "record-rain", 20,
+            "linear-rain", 20, "volcano", 20, "heat", 100, "evacuation", 300);
+
+    // 📋 警報系1種別の直近イベント
+    public static List<Event> fetchAdvisory(String baseUrl, String token, String kind) throws Exception {
+        Integer limit = ADVISORY_FETCH_LIMITS.get(kind);
+        if (limit == null) return List.of();
+        return fetchKind(baseUrl, token, kind, limit, List.of());
+    }
+
+    // 📋 REST ポーリング対象の警報系8種別をまとめて取得する
+    // (河川・ダムは SSE のみ。上記コメント参照)
+    public static List<Event> fetchAdvisories(String baseUrl, String token) {
+        List<Event> out = new ArrayList<>();
+        for (String kind : aegis.parse.AdvisoryParser.ADVISORY_KINDS) {
+            if (!ADVISORY_FETCH_LIMITS.containsKey(kind)) continue;
+            try {
+                out.addAll(fetchAdvisory(baseUrl, token, kind));
+            } catch (Exception e) {
+                System.err.println("[a2s] fetchAdvisory " + kind + " failed: " + e.getMessage());
+            }
+        }
+        return out;
     }
 }
