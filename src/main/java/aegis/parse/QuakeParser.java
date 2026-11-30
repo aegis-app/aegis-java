@@ -183,15 +183,10 @@ public final class QuakeParser {
         // -1 は震源未確定のセンチネルであり「ごく浅い」と混同せず「不明」とする
         String magStr = mag < 0 ? "M不明" : "M" + mag;
         String depthStr = depthVal == 0 ? "深さごく浅い" : (depthVal < 0 ? "深さ不明" : "深さ約" + depthVal + "km");
-        // 📝 「心配なし」は明示的な None のときだけ。欠落・未知の値（Checking 等）は
-        // 安全側に倒して「確認中」とする
-        String tsunamiJp = switch (tsunamiDom) {
-            case "Forecast" -> "若干の海面変動の可能性あり";
-            case "Advisory" -> "津波注意報レベル";
-            case "Warning" -> "津波警報レベル";
-            case "None" -> "津波の心配なし";
-            default -> "津波の有無は確認中";
-        };
+        // 📝 津波の見通しの表示文はラベル表 (Bot の正典文言) から取る。
+        // 「心配なし」は明示的な None のときだけ出る形になっており、
+        // 欠落・未知の値は安全側の「調査中」へ倒れる
+        String tsunamiJp = TsunamiLabels.kindLabel(tsunamiDom, "Foreign".equals(primary.issueType()));
         String tsunamiNote = " / " + tsunamiJp;
         // 🌏 国外地震の付帯情報: 発生時刻の原表記と電文コメント原文を落とさない
         if (!originTime.isEmpty()) tsunamiNote += " / 発生（原表記）: " + originTime;

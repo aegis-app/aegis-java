@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Unreleased
+
+### 修正
+- 津波の区域 grade で Unknown を「津波予報」と表示していた誤りを修正し、津波ラベル（grade / tsunamiKind）の文言を Aegis Bot の正典へ統一した（ラベル表を TsunamiLabels に一本化。Aegis 系全体統一・段階 1）
+
 ## v1.0.0（2026-11-28）
 
 ### 追加
