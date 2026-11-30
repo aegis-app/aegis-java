@@ -4,6 +4,8 @@ import aegis.core.Event;
 import aegis.core.Json;
 import aegis.core.Location;
 import aegis.core.Severity;
+import aegis.parse.AdvisoryLabels;
+import aegis.parse.AdvisoryParser;
 import aegis.parse.EewParser;
 import aegis.parse.QuakeParser;
 import aegis.parse.TsunamiParser;
@@ -52,9 +54,43 @@ public final class A2sConvert {
                     && e.get("warnings") instanceof List
                     && e.get("maxSeverity") instanceof Number;
             case "typhoon" -> e.get("lines") instanceof List;
+            // 📋 警報系10種別 (段階 4 で追加)。種別ごとの最小必須項目だけを
+            // ここで確認し、残りは AdvisoryParser が防御的に読む (欠けた
+            // 項目は落とさず空として扱う項目もあるため、検証で落とすのは
+            // 「その種別として意味をなさない」場合に限る)
+            case "flood" -> e.get("river") instanceof String
+                    && e.get("severity") instanceof Number
+                    && e.get("reportDatetime") instanceof String;
+            case "sediment" -> e.get("prefName") instanceof String
+                    && e.get("cityName") instanceof String
+                    && e.get("reportDatetime") instanceof String;
+            case "tornado", "record-rain", "linear-rain" -> e.get("reportDatetime") instanceof String
+                    && e.get("areas") instanceof List;
+            case "volcano" -> e.get("volcanoName") instanceof String
+                    && e.get("category") instanceof String
+                    && e.get("reportDatetime") instanceof String;
+            case "river" -> e.get("stationCode") instanceof String
+                    && e.get("observedAt") instanceof String
+                    && e.get("levelState") instanceof String;
+            case "dam" -> e.get("damCode") instanceof String
+                    && e.get("observedAt") instanceof String
+                    && e.get("discharging") instanceof Boolean;
+            case "heat" -> e.get("areaCode") instanceof String
+                    && e.get("level") instanceof Number
+                    && e.get("reportDatetime") instanceof String;
+            case "evacuation" -> e.get("prefName") instanceof String
+                    && e.get("cityName") instanceof String
+                    && e.get("status") instanceof String
+                    && e.get("districts") instanceof List;
             default -> false;
         };
     }
+
+    // 📋 ハブの全15種別 (検証の対象種別。EVENT_KINDS と一致させる)
+    public static final List<String> EVENT_KINDS = List.of(
+            "quake", "eew", "tsunami", "warning", "typhoon",
+            "flood", "sediment", "tornado", "record-rain", "linear-rain",
+            "volcano", "river", "dam", "heat", "evacuation");
 
     // 📝 数値は内部形式の流儀に合わせて Double で載せる。null（不明）の項目は
     // キー自体を載せないことで、既存パーサの「欠落 = 不明」処理に乗せる
@@ -360,7 +396,8 @@ public final class A2sConvert {
     public static List<Event> convertEvent(Map<String, Object> e, List<Location> locations) {
         if (!isA2sEvent(e)) return List.of();
         if (locations == null) locations = List.of();
-        List<Event> evs = switch (Json.str(e.get("kind"))) {
+        String kind = Json.str(e.get("kind"));
+        List<Event> evs = switch (kind) {
             case "quake" -> QuakeParser.parse(List.of(quakeToItem(e)), locations);
             case "eew" -> EewParser.parse(List.of(eewToItem(e)), locations);
             case "tsunami" -> TsunamiParser.parse(List.of(tsunamiToItem(e)));
@@ -369,7 +406,12 @@ public final class A2sConvert {
                 Event ev = typhoonToEvent(e);
                 yield ev == null ? List.of() : List.of(ev);
             }
-            default -> List.of();
+            // 📋 警報系10種別は汎用変換 (AdvisoryParser) で1件になる。
+            // 検証を通った種別をここで落とすことはない
+            default -> {
+                Event ev = AdvisoryParser.isAdvisoryKind(kind) ? AdvisoryParser.parse(e) : null;
+                yield ev == null ? List.of() : List.of(ev);
+            }
         };
         // 📡 出典表記は A2S 経由であることが分かる形にする
         for (Event ev : evs) {
@@ -378,6 +420,18 @@ public final class A2sConvert {
                 case "tsunami" -> "A.A.S（気象庁 津波情報）";
                 case "weather_warning" -> "A.A.S（気象庁 警報・注意報）";
                 case "typhoon" -> "A.A.S（気象庁 台風情報）";
+                case "flood" -> "A.A.S（気象庁 指定河川洪水予報）";
+                case "sediment" -> "A.A.S（気象庁 土砂災害警戒情報）";
+                case "tornado" -> "A.A.S（気象庁 竜巻注意情報）";
+                case "record-rain" -> "A.A.S（気象庁 記録的短時間大雨情報）";
+                case "linear-rain" -> "A.A.S（気象庁 顕著な大雨に関する情報）";
+                case "volcano" -> "A.A.S（気象庁 火山情報）";
+                case "river", "dam" -> "A.A.S（国土交通省 川の防災情報）";
+                case "heat" -> "A.A.S（環境省 熱中症予防情報サイト）";
+                // 🏃 避難情報は公式/非公式で出典名を変える (Bot の規則:
+                // 公式は都道府県ポータル名、非公式は媒体名そのもの)
+                case "evacuation" -> "A.A.S（" + AdvisoryLabels.evacuationSourceLabel(
+                        Json.bool(e.get("official")), Json.str(e.get("prefName"))) + "）";
                 default -> "A.A.S（P2P地震情報・気象庁）";
             };
         }

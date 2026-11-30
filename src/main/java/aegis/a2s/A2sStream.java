@@ -162,15 +162,15 @@ public final class A2sStream {
         }
     }
 
-    // 🧪 SSE フレームの処理（テスト対象）: ready で再生終了を記録し、quake / eew /
-    // tsunami / warning / typhoon フレームだけを取り込む。戻り値はこのフレーム時点での
-    // 再生中フラグ（ready を処理したフレームでは false）
+    // 🧪 SSE フレームの処理（テスト対象）: ready で再生終了を記録し、ハブの
+    // 全15種別のフレームを取り込む (段階 4 で警報系10種別を追加。種別を
+    // ここで落とすことはない)。戻り値はこのフレーム時点での再生中フラグ
+    // （ready を処理したフレームでは false）
     public boolean handleFrame(SseParser.Frame frame, boolean replay) {
         if (frame.type().equals("ready")) return false;
         // ⚠️ warning の解除イベント（released=true）はこのストリームでのみ届く。
         // 変換側（A2sConvert.warningToEvents）が通知せず世代だけを進める
-        if (!frame.type().equals("quake") && !frame.type().equals("eew") && !frame.type().equals("tsunami")
-                && !frame.type().equals("warning") && !frame.type().equals("typhoon")) {
+        if (!A2sConvert.EVENT_KINDS.contains(frame.type())) {
             return replay;
         }
         Object parsed;
@@ -235,7 +235,7 @@ public final class A2sStream {
                     throw new IllegalStateException("HTTP " + res.statusCode());
                 }
                 noteConnected();
-                log.accept("[a2s] A2S ストリームに接続しました (地震・津波・EEW・警報・台風 プッシュ受信)");
+                log.accept("[a2s] A2S ストリームに接続しました (全15種別 プッシュ受信)");
                 readStream(res.body());
                 if (running) log.accept("[a2s] A2S ストリームが終了しました");
             } catch (Exception e) {
