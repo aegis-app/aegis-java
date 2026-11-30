@@ -48,6 +48,8 @@ public final class A2sTest {
         testTsunami();
         testWarning();
         testTyphoon();
+        testAdvisoryKinds();
+        testNoSilentDiscard();
         testClientUrls();
         testStream();
         testJmaForecast();
@@ -378,6 +380,265 @@ public final class A2sTest {
         contains(ev.body, "詳細は気象庁の台風情報を確認してください。", "typhoon footer");
         check(ev.severity == Severity.HIGH, "typhoon severity HIGH");
         check(A2sConvert.typhoonToEvent(obj("{\"key\":\"typhoon:99\",\"lines\":[]}")) == null, "typhoon empty lines -> null");
+    }
+
+    // ----------------------------------------
+    // 📋 警報系10種別 (段階 4) — ハブ types.ts の形に沿ったフィクスチャ
+    // ----------------------------------------
+    private static final String FLOOD_JSON = """
+{"key":"flood:水戸地方気象台:小貝川:小貝川","kind":"flood","source":"jma-xml","sources":["jma-xml"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"office":"水戸地方気象台","river":"小貝川","rivers":["小貝川"],"area":"小貝川",
+"category":"氾濫警戒情報","categoryCode":"30","severity":3,"cancelled":false,
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"title":"小貝川氾濫警戒情報","headline":"小貝川では、氾濫警戒水位に到達し、今後、水位はさらに上昇する見込みです。",
+"text":"本文テキスト",
+"stations":[{"name":"明野","waterLevel":"3.20","condition":"上昇"}]}
+""";
+
+    private static final String SEDIMENT_JSON = """
+{"key":"sediment:群馬県:高崎市","kind":"sediment","source":"jma-xml","sources":["jma-xml"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"prefName":"群馬県","cityName":"高崎市","cityCode":"1020200",
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"headline":"土砂災害警戒情報が発表されました。","released":false}
+""";
+
+    private static final String TORNADO_JSON = """
+{"key":"tornado:前橋地方気象台:2026-11-28T09:00:00+09:00","kind":"tornado","source":"jma-xml","sources":["jma-xml"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"office":"前橋地方気象台","areas":["群馬県南部"],
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"validUntil":"2026-11-28T10:00:00+09:00","headline":"竜巻注意情報が発表されました。","text":"本文テキスト","witnessed":true}
+""";
+
+    private static final String RECORD_RAIN_JSON = """
+{"key":"record-rain:金沢地方気象台:2026-11-28T09:00:00+09:00","kind":"record-rain","source":"jma-xml","sources":["jma-xml"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"office":"金沢地方気象台","areas":["石川県能登"],"station":"珠洲市付近","rainfallMm":100,"rainfallLabel":"約１００ミリ","rainfallType":"analysis",
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"headline":"珠洲市付近で約１００ミリ","text":"本文テキスト"}
+""";
+
+    private static final String LINEAR_RAIN_JSON = """
+{"key":"linear-rain:福岡管区気象台:2026-11-28T09:00:00+09:00","kind":"linear-rain","source":"jma-xml","sources":["jma-xml"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"office":"福岡管区気象台","title":"顕著な大雨に関する福岡県気象情報","areas":["福岡県"],
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"headline":"線状降水帯が発生しています。","text":"本文テキスト"}
+""";
+
+    private static final String VOLCANO_JSON = """
+{"key":"volcano:桜島:噴火警報・予報:2026-11-28T09:00:00+09:00","kind":"volcano","source":"jma-xml","sources":["jma-xml"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"volcanoName":"桜島","volcanoCode":"506","lat":31.59,"lon":130.65,
+"category":"噴火警報・予報","level":3,"levelName":"入山規制","areas":["鹿児島市"],
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"title":"桜島噴火警報","headline":"噴火警戒レベルを3に引き上げました。","text":"本文テキスト",
+"plume":null,"eruption":{"time":"2026-11-28T08:50:00+09:00","craterName":"南岳山頂火口"},"ashfall":null}
+""";
+
+    private static final String RIVER_JSON = """
+{"key":"river:level:1234567890123","kind":"river","source":"kawabou","sources":["kawabou"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"metric":"level","stationCode":"1234567890123","stationName":"明野","riverName":"小貝川","systemName":"利根川水系",
+"lat":null,"lon":null,"value":3.2,"rain10m":null,"observedAt":"2026/11/28 09:00","time":"2026/11/28 09:00",
+"levelState":"避難判断水位超過","stateSeverity":3,
+"thresholds":{"standby":2.0,"caution":2.5,"refuge":3.0,"danger":3.5,"flood":null}}
+""";
+
+    private static final String DAM_JSON = """
+{"key":"dam:1234567890456","kind":"dam","source":"kawabou","sources":["kawabou"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"damCode":"1234567890456","name":"テストダム","riverName":"小貝川","systemName":"利根川水系",
+"lat":null,"lon":null,"storageLevel":50.5,"storageRate":72.0,"inflow":12.0,"outflow":8.5,
+"discharging":true,"observedAt":"2026/11/28 09:00","time":"2026/11/28 09:00"}
+""";
+
+    private static final String HEAT_JSON = """
+{"key":"heat:100000","kind":"heat","source":"wbgt","sources":["wbgt"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"areaCode":"100000","areaName":"群馬県","prefName":"群馬県","level":1,"levelName":"熱中症警戒アラート",
+"target1":{"date":"2026/08/15","flag":1},"target2":{"date":"2026/08/16","flag":0},
+"maxWbgt":31.5,"maxWbgtStation":"前橋","stations":[{"name":"前橋","wbgt":31.5},{"name":"高崎","wbgt":30.0}],
+"reportDate":"2026/08/15","reportTime":"17:00","reportDatetime":"2026-08-15T17:00:00+09:00",
+"time":"2026-08-15T17:00:00+09:00","released":false}
+""";
+
+    private static final String EVACUATION_JSON = """
+{"key":"evacuation:12:市原市","kind":"evacuation","source":"evac-portal","sources":["evac-portal"],
+"receivedAt":"2026-11-28T09:00:00Z","updatedAt":"2026-11-28T09:00:00Z",
+"prefCode":"12","prefName":"千葉県","cityCode":"","cityName":"市原市","status":"issued","maxLevel":4,
+"headline":"令和8年台風第25号","announcedAt":"2026/11/05 08:00","time":"2026/11/05 08:00",
+"districts":[{"name":"青柳地区","category":"避難指示","level":4,"status":"issued","issuedAt":"2026/11/05 08:00","households":120,"people":300}],
+"totalHouseholds":120,"totalPeople":300,"official":true,"sourceUrl":"https://example.invalid/evac"}
+""";
+
+    private static void testAdvisoryKinds() {
+        // 🌊 洪水予報
+        List<Event> flood = A2sConvert.convertEvent(obj(FLOOD_JSON), LOCS);
+        check(flood.size() == 1, "flood convert 1 event");
+        Event fev = flood.get(0);
+        check(fev.kind.equals("flood"), "flood internal kind");
+        check(fev.title.equals("小貝川氾濫警戒情報"), "flood title");
+        check(fev.severity == Severity.HIGH, "flood severity 3 -> HIGH");
+        check(fev.colorHex.equals("#ef6c00"), "flood color severity 3");
+        contains(fev.body, "発表時刻: 2026-11-28T09:00:00+09:00", "flood report time labelled 発表時刻");
+        notContains(fev.body, "発生時刻", "flood never says 発生時刻");
+        contains(fev.body, "対象観測所の現況: 明野 / 水位 3.20m / 上昇", "flood station line");
+        check(fev.source.equals("A.A.S（気象庁 指定河川洪水予報）"), "flood source");
+        check(fev.eventId.equals("a2s-flood:水戸地方気象台:小貝川:小貝川"), "flood eventId from key");
+        String floodCancel = FLOOD_JSON.replace("\"cancelled\":false", "\"cancelled\":true");
+        Event fcev = A2sConvert.convertEvent(obj(floodCancel), LOCS).get(0);
+        check(fcev.title.endsWith("（解除）") && fcev.colorHex.equals("#43a047"), "flood cancelled title/color");
+
+        // 🏔️ 土砂災害警戒情報
+        Event sev = A2sConvert.convertEvent(obj(SEDIMENT_JSON), LOCS).get(0);
+        check(sev.title.equals("土砂災害警戒情報 群馬県 高崎市"), "sediment title");
+        check(sev.severity == Severity.HIGH && sev.colorHex.equals("#d32f2f"), "sediment severity/color");
+        contains(sev.body, "発表時刻:", "sediment report time label");
+        String sedRel = SEDIMENT_JSON.replace("\"released\":false", "\"released\":true");
+        check(A2sConvert.convertEvent(obj(sedRel), LOCS).get(0).title.endsWith("（解除）"), "sediment released title");
+
+        // 🌪️ 竜巻注意情報 (目撃情報あり)
+        Event tev = A2sConvert.convertEvent(obj(TORNADO_JSON), LOCS).get(0);
+        check(tev.title.equals("竜巻注意情報（目撃情報あり）"), "tornado witnessed title");
+        check(tev.colorHex.equals("#e64a19"), "tornado color");
+        contains(tev.body, "有効期限: 2026-11-28T10:00:00+09:00", "tornado valid until");
+
+        // 🌧️ 記録的短時間大雨情報 (解析雨量の区別)
+        Event rev = A2sConvert.convertEvent(obj(RECORD_RAIN_JSON), LOCS).get(0);
+        check(rev.title.equals("記録的短時間大雨情報"), "record-rain title");
+        contains(rev.body, "雨量（1時間）: 約１００ミリ（解析雨量）", "record-rain analysis label");
+        String rrObs = RECORD_RAIN_JSON.replace("\"rainfallType\":\"analysis\"", "\"rainfallType\":\"observed\"");
+        contains(A2sConvert.convertEvent(obj(rrObs), LOCS).get(0).body, "（観測）", "record-rain observed label");
+
+        // 🌧️ 線状降水帯
+        Event lev = A2sConvert.convertEvent(obj(LINEAR_RAIN_JSON), LOCS).get(0);
+        check(lev.title.equals("顕著な大雨に関する福岡県気象情報"), "linear-rain title from telegram");
+        check(lev.colorHex.equals("#5e35b1"), "linear-rain color");
+
+        // 🌋 火山
+        Event vev = A2sConvert.convertEvent(obj(VOLCANO_JSON), LOCS).get(0);
+        check(vev.title.equals("桜島 噴火警報・予報"), "volcano title");
+        check(vev.severity == Severity.HIGH && vev.colorHex.equals("#ef6c00"), "volcano level3 severity/color");
+        contains(vev.body, "噴火警戒レベル: レベル3（入山規制）", "volcano level label");
+        contains(vev.body, "噴火時刻: 2026-11-28T08:50:00+09:00 ／ 火口: 南岳山頂火口", "volcano eruption detail");
+        String eruptionAlert = VOLCANO_JSON.replace("\"category\":\"噴火警報・予報\"", "\"category\":\"噴火速報\"");
+        Event vaev = A2sConvert.convertEvent(obj(eruptionAlert), LOCS).get(0);
+        check(vaev.severity == Severity.CRITICAL && vaev.colorHex.equals("#d32f2f"), "volcano eruption flash CRITICAL/red");
+
+        // 🏞️ 河川 (観測時刻と明示し、発生時刻とは書かない)
+        Event riev = A2sConvert.convertEvent(obj(RIVER_JSON), LOCS).get(0);
+        check(riev.title.equals("小貝川 明野（避難判断水位超過）"), "river title");
+        check(riev.severity == Severity.HIGH && riev.colorHex.equals("#e64a19"), "river severity/color state 3");
+        contains(riev.body, "観測時刻: 2026/11/28 09:00", "river observed time label");
+        notContains(riev.body, "発生時刻", "river never says 発生時刻");
+        contains(riev.body, "現在水位: 3.2m", "river current level");
+        contains(riev.body, "基準水位: 水防団待機 2m / 氾濫注意 2.5m / 避難判断 3m / 氾濫危険 3.5m", "river thresholds");
+        contains(riev.body, "値は速報値（未精査）です。", "river provisional note");
+        check(riev.source.equals("A.A.S（国土交通省 川の防災情報）"), "river source");
+
+        // 🏞️ ダム (放流開始)
+        Event dev = A2sConvert.convertEvent(obj(DAM_JSON), LOCS).get(0);
+        check(dev.title.equals("テストダム（小貝川） 放流開始"), "dam title discharging");
+        check(dev.colorHex.equals("#ef6c00"), "dam color discharging");
+        contains(dev.body, "貯水率: 72%", "dam storage rate");
+        contains(dev.body, "観測時刻: 2026/11/28 09:00", "dam observed time label");
+        String damStop = DAM_JSON.replace("\"discharging\":true", "\"discharging\":false");
+        Event dsev = A2sConvert.convertEvent(obj(damStop), LOCS).get(0);
+        check(dsev.title.endsWith("放流停止") && dsev.colorHex.equals("#42a5f5"), "dam stopped title/color");
+
+        // 🌡️ 熱中症
+        Event hev = A2sConvert.convertEvent(obj(HEAT_JSON), LOCS).get(0);
+        check(hev.title.equals("熱中症警戒アラート 群馬県"), "heat title");
+        check(hev.severity == Severity.MEDIUM && hev.colorHex.equals("#ef6c00"), "heat level1 severity/color");
+        contains(hev.body, "日最高WBGT: 31.5（前橋）", "heat max wbgt");
+        contains(hev.body, "対象日: 当日（2026/08/15）", "heat target day");
+        contains(hev.body, "発表時刻:", "heat report time label");
+
+        // 🏃 避難情報 (公式ポータル)
+        Event eev = A2sConvert.convertEvent(obj(EVACUATION_JSON), LOCS).get(0);
+        check(eev.title.equals("避難情報 千葉県市原市"), "evacuation title");
+        check(eev.severity == Severity.CRITICAL && eev.colorHex.equals("#8e24aa"), "evacuation L4 CRITICAL/purple");
+        contains(eev.body, "警戒レベル: レベル4 避難指示", "evacuation level label");
+        contains(eev.body, "青柳地区（避難指示）", "evacuation district line");
+        contains(eev.body, "対象: 120世帯・300人", "evacuation totals");
+        check(eev.source.equals("A.A.S（千葉県防災ポータル）"), "evacuation official source");
+        notContains(eev.body, "非公式ソース", "evacuation official has no unofficial note");
+        // 🏃 避難情報 (非公式フォールバックは媒体名で区別する)
+        String evacYahoo = EVACUATION_JSON.replace("\"official\":true", "\"official\":false")
+                .replace("\"source\":\"evac-portal\"", "\"source\":\"evac-yahoo\"");
+        Event yev = A2sConvert.convertEvent(obj(evacYahoo), LOCS).get(0);
+        check(yev.source.equals("A.A.S（Yahoo!天気・災害）"), "evacuation unofficial source names medium");
+        contains(yev.body, "⚠️ 非公式ソース（Yahoo!天気・災害）", "evacuation unofficial note in body");
+        // 🏃 避難情報 解除 (灰色)
+        String evacLifted = EVACUATION_JSON.replace("\"status\":\"issued\"", "\"status\":\"lifted\"")
+                .replace("\"maxLevel\":4", "\"maxLevel\":null");
+        Event lev2 = A2sConvert.convertEvent(obj(evacLifted), LOCS).get(0);
+        check(lev2.title.equals("避難情報 解除 千葉県市原市") && lev2.colorHex.equals("#78909c"), "evacuation lifted title/color");
+        // 🏃 地区は10件で打ち切り「ほかN地区」
+        StringBuilder districts = new StringBuilder();
+        for (int i = 1; i <= 12; i++) {
+            if (i > 1) districts.append(",");
+            districts.append("{\"name\":\"地区").append(i).append("\",\"category\":\"避難指示\",\"level\":4,\"status\":\"issued\",\"issuedAt\":null,\"households\":null,\"people\":null}");
+        }
+        String evacMany = EVACUATION_JSON.replace(
+                "{\"name\":\"青柳地区\",\"category\":\"避難指示\",\"level\":4,\"status\":\"issued\",\"issuedAt\":\"2026/11/05 08:00\",\"households\":120,\"people\":300}",
+                districts.toString());
+        contains(A2sConvert.convertEvent(obj(evacMany), LOCS).get(0).body, "ほか2地区", "evacuation district cap 10 + rest");
+
+        // 🏷️ ラベル・色表の正典チェック
+        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 15, "kind labels cover all 15");
+        check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 5).equals("#212121"), "evac color L5 black");
+        check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 3).equals("#d32f2f"), "evac color L3 red");
+        check(aegis.parse.AdvisoryLabels.evacuationColor("issued", null).equals("#ef6c00"), "evac color no-level orange");
+        check(aegis.parse.AdvisoryLabels.floodColor(5, false).equals("#8e24aa"), "flood color severity 5");
+        check(aegis.parse.AdvisoryLabels.riverColor(-1).equals("#757575"), "river color missing");
+        check(aegis.parse.AdvisoryLabels.heatColor(3).equals("#8e24aa"), "heat color level 3");
+        check(A2sClient.ADVISORY_FETCH_LIMITS.size() == 8
+                && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("river")
+                && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("dam"), "river/dam excluded from REST polling (SSE only)");
+    }
+
+    // ----------------------------------------
+    // 🚫 無言破棄の禁止: 全15種別を1件ずつ流してどれも落ちないこと
+    // ----------------------------------------
+    private static void testNoSilentDiscard() {
+        List<String> fixtures = List.of(QUAKE_JSON, EEW_JSON, TSUNAMI_JSON,
+                warningJson("100000", "100010", "南部", "{\"code\":\"03\",\"name\":\"大雨警報\",\"status\":\"発表\",\"severity\":3}", false),
+                "{\"key\":\"typhoon:15\",\"kind\":\"typhoon\",\"time\":\"2026/11/28 09:00\",\"lines\":[\"台風第15号\"]}",
+                FLOOD_JSON, SEDIMENT_JSON, TORNADO_JSON, RECORD_RAIN_JSON, LINEAR_RAIN_JSON,
+                VOLCANO_JSON, RIVER_JSON, DAM_JSON, HEAT_JSON, EVACUATION_JSON);
+        check(fixtures.size() == 15, "no-discard fixtures cover 15 kinds");
+        check(A2sConvert.EVENT_KINDS.size() == 15, "EVENT_KINDS has 15 entries");
+        for (String json : fixtures) {
+            Map<String, Object> e = obj(json);
+            String kind = String.valueOf(e.get("kind"));
+            check(A2sConvert.isA2sEvent(e), "no-discard validates " + kind);
+            check(!A2sConvert.convertEvent(e, LOCS).isEmpty(), "no-discard converts " + kind);
+        }
+        // 📡 SSE フレームでも新種別が素通りしない (再生でないフレームは変換される)
+        A2sStream stream = new A2sStream("http://127.0.0.1:1", "token", LOCS, evs -> {});
+        check(!stream.handleFrame(new A2sStream.SseParser.Frame("flood", FLOOD_JSON), false), "stream accepts flood frame");
+        A2sStream stream2 = new A2sStream("http://127.0.0.1:1", "token", LOCS, evs -> {});
+        check(stream2.handleEventJson(Json.parse(FLOOD_JSON), false).size() == 1, "stream converts flood event");
+        // 🏞️ 河川・ダムの空集合・欠測でもエラーにしない (川の防災情報は
+        // 本番で取り込み無効のため、空・欠落が通常状態)
+        String riverMissing = RIVER_JSON.replace("\"value\":3.2", "\"value\":null");
+        Event rmev = A2sConvert.convertEvent(obj(riverMissing), LOCS).get(0);
+        contains(rmev.body, "現在水位: 欠測", "river missing value renders 欠測");
+        String riverEmptyThresholds = RIVER_JSON.replace(
+                "\"thresholds\":{\"standby\":2.0,\"caution\":2.5,\"refuge\":3.0,\"danger\":3.5,\"flood\":null}",
+                "\"thresholds\":{\"standby\":null,\"caution\":null,\"refuge\":null,\"danger\":null,\"flood\":null}");
+        Event rte = A2sConvert.convertEvent(obj(riverEmptyThresholds), LOCS).get(0);
+        notContains(rte.body, "基準水位", "river all-null thresholds omitted");
+        String damMissing = DAM_JSON.replace("\"storageRate\":72.0", "\"storageRate\":null")
+                .replace("\"outflow\":8.5", "\"outflow\":null");
+        Event dmev = A2sConvert.convertEvent(obj(damMissing), LOCS).get(0);
+        contains(dmev.body, "貯水率: 欠測", "dam missing rate renders 欠測");
+        contains(dmev.body, "全放流量: 欠測", "dam missing outflow renders 欠測");
+        check(A2sClient.parseEventsResponse(Json.parse("{\"events\":[]}")).isEmpty(), "empty events response ok");
     }
 
     // ----------------------------------------
