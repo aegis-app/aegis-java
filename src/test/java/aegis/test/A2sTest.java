@@ -116,7 +116,7 @@ public final class A2sTest {
         check(ev.severity == Severity.CRITICAL, "quake severity CRITICAL");
         check(ev.maxScale == 45, "quake maxScale");
         contains(ev.body, "深さ約10km", "quake depth");
-        contains(ev.body, "津波の心配なし", "quake tsunami none");
+        contains(ev.body, "津波の心配はありません", "quake tsunami none");
         contains(ev.body, "高崎市の震度 4（実測", "quake city measured scale");
         contains(ev.body, "大宮: 実測なし", "quake unmeasured location noted");
         contains(ev.body, "群馬県内の最大震度 5弱", "quake pref max");
@@ -131,7 +131,7 @@ public final class A2sTest {
         contains(A2sConvert.convertEvent(obj(noDepth), LOCS).get(0).body, "深さ不明", "quake depth missing unknown");
         // 🌏 津波の未知値は「心配なし」にしない
         String checking = QUAKE_JSON.replace("\"tsunamiKind\":\"None\"", "\"tsunamiKind\":\"Checking\"");
-        contains(A2sConvert.convertEvent(obj(checking), LOCS).get(0).body, "津波の有無は確認中", "quake tsunami checking safe side");
+        contains(A2sConvert.convertEvent(obj(checking), LOCS).get(0).body, "調査中", "quake tsunami checking safe side");
         // 🌏 国外地震の原表記とコメント原文
         String foreign = QUAKE_JSON.replace("\"tsunamiKind\":\"None\"",
         "\"tsunamiKind\":\"None\",\"originTime\":\"Nov 28, 2026 00:00 UTC\",\"tsunamiText\":\"津波の心配はありません\"");
@@ -271,6 +271,36 @@ public final class A2sTest {
         contains(txt, "津波警報: A沿岸、B沿岸、C沿岸、D沿岸 ほか1区域", "tsunami area grouping cap");
         contains(txt, "津波注意報: F沿岸", "tsunami area watch group");
         check(TsunamiParser.areaText(obj("{\"areas\":[]}")).equals("全国"), "tsunami area empty -> 全国");
+        // 📌 grade の閉じた語彙 5 値のラベル (Bot の正典文言)。
+        // Unknown は「津波予報」ではなく中立な「津波情報」
+        Map<String, String> gradeCanon = Map.of(
+                "MajorWarning", "大津波警報", "Warning", "津波警報", "Watch", "津波注意報",
+                "Forecast", "津波予報", "Unknown", "津波情報");
+        for (Map.Entry<String, String> e : gradeCanon.entrySet()) {
+            check(aegis.parse.TsunamiLabels.gradeLabel(e.getKey()).equals(e.getValue()),
+                    "grade label " + e.getKey());
+        }
+        check(aegis.parse.TsunamiLabels.gradeLabel("SomethingNew").equals("津波情報"), "grade label fallback");
+        Map<String, Object> fcItem = obj("{\"areas\":[{\"name\":\"G沿岸\",\"grade\":\"Forecast\"},"
+                + "{\"name\":\"H沿岸\",\"grade\":\"Unknown\"}]}");
+        String fcTxt = TsunamiParser.areaText(fcItem);
+        contains(fcTxt, "津波予報: G沿岸", "tsunami area forecast group");
+        contains(fcTxt, "津波情報: H沿岸", "tsunami area unknown group is not forecast");
+        // 📌 tsunamiKind の閉じた語彙 7 値の文言 (Bot の文の形)
+        Map<String, String> kindCanon = Map.of(
+                "None", "津波の心配はありません",
+                "NonEffective", "若干の海面変動が予想されますが、津波被害の心配はありません",
+                "Forecast", "若干の海面変動の可能性があります",
+                "Advisory", "津波注意報が発表されています",
+                "Warning", "津波警報が発表されています",
+                "Checking", "調査中",
+                "Unknown", "調査中");
+        for (Map.Entry<String, String> e : kindCanon.entrySet()) {
+            check(aegis.parse.TsunamiLabels.kindLabel(e.getKey(), false).equals(e.getValue()),
+                    "kind label " + e.getKey());
+        }
+        check(aegis.parse.TsunamiLabels.kindLabel("Unknown", true).equals("情報なし"), "kind label foreign unknown");
+        check(aegis.parse.TsunamiLabels.kindLabel("SomethingNew", false).equals("調査中"), "kind label fallback");
     }
 
     // ----------------------------------------

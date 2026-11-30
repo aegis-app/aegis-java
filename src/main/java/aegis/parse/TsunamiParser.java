@@ -43,7 +43,7 @@ public final class TsunamiParser {
                 sev = Severity.HIGH; label = "津波注意報";
                 guide = "海から上がり海岸から離れる。海水浴・磯釣りは中止";
             } else {
-                sev = Severity.MEDIUM; label = "津波予報/情報";
+                sev = Severity.MEDIUM; label = "津波情報";
                 guide = "公式の続報を確認する";
             }
             // 🖥️ 地域はグレード別にグループ化して表示する。最大グレードのラベルを
@@ -81,15 +81,12 @@ public final class TsunamiParser {
             byGrade.computeIfAbsent(Json.str(a.get("grade")), k -> new ArrayList<>()).add(nm);
         }
         if (byGrade.isEmpty()) return "全国";
-        Map<String, String> gradeLabel = Map.of(
-                "MajorWarning", "大津波警報", "Warning", "津波警報",
-                "Watch", "津波注意報", "Unknown", "津波予報");
         List<String> parts = new ArrayList<>();
         for (Map.Entry<String, List<String>> e : byGrade.entrySet()) {
             List<String> ns = e.getValue();
             String shown = String.join("、", ns.subList(0, Math.min(4, ns.size())));
             if (ns.size() > 4) shown += " ほか" + (ns.size() - 4) + "区域";
-            parts.add(gradeLabel.getOrDefault(e.getKey(), "津波情報") + ": " + shown);
+            parts.add(TsunamiLabels.gradeLabel(e.getKey()) + ": " + shown);
         }
         return String.join(" / ", parts);
     }
