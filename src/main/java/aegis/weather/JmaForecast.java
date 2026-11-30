@@ -105,6 +105,14 @@ public final class JmaForecast {
     }
 
     public static Event parseForecast(Object data, Location loc) {
+        return parseForecast(data, loc, LocalDateTime.now(ZoneId.of("Asia/Tokyo")));
+    }
+
+    // 🕐 基準時刻を差し替え可能にした形（テスト対象）。now が null なら実行時刻を使う。
+    // 降水確率の経過枠フィルタと気温の日付振り分けが基準時刻に依存するため、
+    // 固定日時のフィクスチャで検証する場合はここから固定時刻を渡す
+    // （時刻依存テストの固定時刻化。DESIGN.md 判断記録9）
+    public static Event parseForecast(Object data, Location loc, LocalDateTime now) {
         List<Object> list = Json.arr(data);
         if (list.isEmpty()) return null;
         Map<String, Object> first = Json.obj(list.get(0));
@@ -129,10 +137,11 @@ public final class JmaForecast {
         if (!tomorrow.isEmpty()) body.append(" / 明日 ").append(tomorrow);
         // 🌧️ 降水確率（6時間ごと）と気温も併記する
         String chosenCode = Json.str(Json.obj(chosen.get("area")).get("code"));
-        // 🌧️ 降水確率は現在時刻以降の枠だけを表示する
-        String pops = popsText(data, chosenCode, LocalDateTime.now(ZoneId.of("Asia/Tokyo")));
+        // 🌧️ 降水確率は基準時刻以降の枠だけを表示する
+        LocalDateTime base = now != null ? now : LocalDateTime.now(ZoneId.of("Asia/Tokyo"));
+        String pops = popsText(data, chosenCode, base);
         if (!pops.isEmpty()) body.append(" / ").append(pops);
-        String temps = tempsText(data, chosenCode);
+        String temps = tempsText(data, chosenCode, base.toLocalDate());
         if (!temps.isEmpty()) body.append(" / ").append(temps);
         // 📝 区域不一致で先頭区域へフォールバックした場合は無言にせず本文に付記する
         if (areaFallback || popsAreaFallback(data, chosenCode) || tempsAreaFallback(data, chosenCode)) {
@@ -226,6 +235,11 @@ public final class JmaForecast {
     // (1) コード完全一致 → (2) 天気系列における区域の並び順に対応する代表地点 →
     // (3) 先頭エリア、の順で選ぶ
     public static String tempsText(Object data, String areaCode) {
+        return tempsText(data, areaCode, java.time.LocalDate.now(ZoneId.of("Asia/Tokyo")));
+    }
+
+    // 🕐 「今日」の基準日を差し替え可能にした形（テスト対象）。today が null なら実行日を使う
+    public static String tempsText(Object data, String areaCode, java.time.LocalDate today) {
         List<Object> list = Json.arr(data);
         if (list.isEmpty()) return "";
         List<Object> series = Json.arr(Json.obj(list.get(0)).get("timeSeries"));
@@ -256,7 +270,7 @@ public final class JmaForecast {
             // 🔄 配列順の決め打ちをやめ、timeDefines と組でパースして日付で振り分ける。
             // timeDefines が使えない形式のときだけ従来の位置前提に倒す
             String byDate = tempsByDate(temps, Json.arr(ts.get("timeDefines")),
-                    java.time.LocalDate.now(ZoneId.of("Asia/Tokyo")));
+                    today != null ? today : java.time.LocalDate.now(ZoneId.of("Asia/Tokyo")));
             if (!byDate.isEmpty()) return "気温（" + city + "）: " + byDate;
             if (temps.size() < 4) return "";
             return "気温（" + city + "）: 今日 " + Json.str(temps.get(0)) + "〜" + Json.str(temps.get(1))
