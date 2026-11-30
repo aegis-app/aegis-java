@@ -19,6 +19,7 @@ public final class Event {
     public String occurredAt = "";  // 📝 発生・発表時刻の表示文字列
     public String actionGuide = ""; // 📝 行動ガイド（任意）
     public int maxScale = -1;       // 📝 地震・EEW 用の最大震度コード（quake_min_scale フィルタと EEW 上方修正判定に使う。不明は -1）
+    public String colorHex = "";    // 🎨 種別の正典色 (AdvisoryLabels の表。テキスト通知では使わず、将来の embed 通知用に保持)
     // 🚨 EEW 用の付帯情報（kind="eew" のときだけ意味を持つ）
     public boolean isWarn;        // 📝 警報かどうか（予報のみの EEW は false）
     public boolean isFinal;       // 📝 最終報かどうか
