@@ -499,6 +499,22 @@ public final class A2sTest {
 "sourceUrl":"https://example.invalid/outage","transition":"occurred"}
 """;
 
+    private static final String TELECOM_OUTAGE_JSON = """
+{"key":"telecom-outage:docomo:kanto:20261128","kind":"telecom-outage","source":"telecom-outage","sources":["telecom-outage"],
+"carrier":"docomo","carrierName":"NTTドコモ","status":"degraded",
+"areas":[{"name":"東京都","status":"down"},{"name":"神奈川県","status":"degraded"}],
+"startedAt":"2026-11-28T08:30:00+09:00","endedAt":null,"detail":"一部のエリアで通信サービスがご利用しづらい状況が発生しています。",
+"reportedAt":null,"time":"2026-11-28T08:30:00+09:00","sourceUrl":"https://www.docomo.ne.jp/info/status/"}
+""";
+
+    private static final String TELECOM_RECOVERED_JSON = """
+{"key":"telecom-outage:rakuten:12345","kind":"telecom-outage","source":"telecom-outage","sources":["telecom-outage"],
+"carrier":"rakuten","carrierName":"楽天モバイル","status":"recovered",
+"areas":[{"name":"東京都の一部"},{"name":"神奈川県の一部"}],
+"startedAt":"2026-11-28T08:30:00+09:00","endedAt":"2026-11-28T10:15:00+09:00","detail":"通信サービスがご利用いただけない状況が発生していました。",
+"reportedAt":"2026-11-28T10:20:00+09:00","time":"2026-11-28T08:30:00+09:00","sourceUrl":"https://network.mobile.rakuten.co.jp/info/failure/"}
+""";
+
     private static void testAdvisoryKinds() {
         // 🌊 洪水予報
         List<Event> flood = A2sConvert.convertEvent(obj(FLOOD_JSON), LOCS);
@@ -637,6 +653,47 @@ public final class A2sTest {
         contains(poev.body, "遷移: 新規発生", "power-outage transition label");
         String poRec = POWER_OUTAGE_JSON.replace("\"status\":\"ongoing\"", "\"status\":\"recovered\"");
         check(A2sConvert.convertEvent(obj(poRec), LOCS).get(0).title.startsWith("停電復旧"), "power-outage recovered title");
+        // telecom-outage (docomo: エリアごとの状態あり、reportedAt は null)
+        Event toev = A2sConvert.convertEvent(obj(TELECOM_OUTAGE_JSON), LOCS).get(0);
+        check(toev.kind.equals("telecom-outage"), "telecom-outage internal kind");
+        check(toev.title.equals("通信障害 NTTドコモ（利用しづらい）"), "telecom-outage title carrier + status label");
+        check(toev.severity == Severity.MEDIUM && toev.colorHex.equals("#ef6c00"), "telecom-outage degraded severity/color");
+        contains(toev.body, "事業者: NTTドコモ", "telecom-outage carrier name");
+        contains(toev.body, "状態: 利用しづらい", "telecom-outage status label not raw English");
+        notContains(toev.body, "degraded", "telecom-outage never renders raw degraded");
+        contains(toev.body, "影響エリア（2件）: 東京都（利用不可）、神奈川県（利用しづらい）", "telecom-outage docomo per-area status");
+        contains(toev.body, "概要: 一部のエリアで通信サービスがご利用しづらい状況が発生しています。", "telecom-outage detail");
+        contains(toev.body, "発生時刻: 2026-11-28T08:30:00+09:00", "telecom-outage startedAt labelled 発生時刻");
+        notContains(toev.body, "掲載時刻", "telecom-outage null reportedAt omitted");
+        contains(toev.body, "出典: https://www.docomo.ne.jp/info/status/", "telecom-outage source url");
+        check(toev.source.equals("A.A.S（通信事業者 通信障害情報）"), "telecom-outage source");
+        check(toev.eventId.equals("a2s-telecom-outage:docomo:kanto:20261128"), "telecom-outage eventId from key");
+        check(toev.occurredAt.equals("2026-11-28T08:30:00+09:00"), "telecom-outage occurredAt is hub time");
+        // telecom-outage down (代表状態が利用不可なら HIGH/赤)
+        String toDown = TELECOM_OUTAGE_JSON.replace("\"status\":\"degraded\",\n\"areas\"", "\"status\":\"down\",\n\"areas\"");
+        Event tdev = A2sConvert.convertEvent(obj(toDown), LOCS).get(0);
+        check(tdev.severity == Severity.HIGH && tdev.colorHex.equals("#d32f2f"), "telecom-outage down severity/color");
+        contains(tdev.body, "状態: 利用不可", "telecom-outage down label");
+        // telecom-outage recovered (配信専用。エリアに状態なし、復旧・掲載時刻あり)
+        Event trev = A2sConvert.convertEvent(obj(TELECOM_RECOVERED_JSON), LOCS).get(0);
+        check(trev.title.equals("通信障害復旧 楽天モバイル"), "telecom-outage recovered title");
+        check(trev.severity == Severity.MEDIUM && trev.colorHex.equals("#43a047"), "telecom-outage recovered severity/color");
+        contains(trev.body, "状態: 復旧", "telecom-outage recovered label");
+        contains(trev.body, "影響エリア（2件）: 東京都の一部、神奈川県の一部", "telecom-outage areas without status");
+        contains(trev.body, "復旧時刻: 2026-11-28T10:15:00+09:00", "telecom-outage endedAt labelled 復旧時刻");
+        contains(trev.body, "掲載時刻: 2026-11-28T10:20:00+09:00", "telecom-outage reportedAt labelled 掲載時刻");
+        // telecom-outage 未知の状態値は素通し (transition と同じ流儀)
+        String toUnknown = TELECOM_OUTAGE_JSON.replace("\"status\":\"degraded\",\n\"areas\"", "\"status\":\"partial\",\n\"areas\"");
+        contains(A2sConvert.convertEvent(obj(toUnknown), LOCS).get(0).body, "状態: partial", "telecom-outage unknown status passes through");
+        // telecom-outage エリアは10件で打ち切り「ほかN件」
+        StringBuilder areas = new StringBuilder();
+        for (int i = 1; i <= 12; i++) {
+            if (i > 1) areas.append(",");
+            areas.append("{\"name\":\"エリア").append(i).append("\"}");
+        }
+        String toMany = TELECOM_RECOVERED_JSON.replace(
+                "{\"name\":\"東京都の一部\"},{\"name\":\"神奈川県の一部\"}", areas.toString());
+        contains(A2sConvert.convertEvent(obj(toMany), LOCS).get(0).body, "ほか2件", "telecom-outage area cap 10 + rest");
         // extensions: EEW lgForecast, quake lg, tsunami observations
         String eewLg = EEW_JSON.replace("\"areaScales\":[{\"pref\":\"群馬県\",\"name\":\"群馬県南部\",\"scale\":45,\"scaleTo\":99}]",
                 "\"lgForecast\":{\"from\":2,\"to\":3},\"areaScales\":[{\"pref\":\"群馬県\",\"name\":\"群馬県南部\",\"scale\":45,\"scaleTo\":99,\"lgFrom\":2,\"lgTo\":3}]");
@@ -655,20 +712,21 @@ public final class A2sTest {
         contains(tobs.body, "沖合GPS（沖合） 0.3m", "tsunami observation offshore");
 
         // 🏷️ ラベル・色表の正典チェック
-        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 18, "kind labels cover all 18");
+        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 19, "kind labels cover all 19");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 5).equals("#212121"), "evac color L5 black");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 3).equals("#d32f2f"), "evac color L3 red");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", null).equals("#ef6c00"), "evac color no-level orange");
         check(aegis.parse.AdvisoryLabels.floodColor(5, false).equals("#8e24aa"), "flood color severity 5");
         check(aegis.parse.AdvisoryLabels.riverColor(-1).equals("#757575"), "river color missing");
         check(aegis.parse.AdvisoryLabels.heatColor(3).equals("#8e24aa"), "heat color level 3");
-        check(A2sClient.ADVISORY_FETCH_LIMITS.size() == 11
+        check(A2sClient.ADVISORY_FETCH_LIMITS.size() == 12
+                && A2sClient.ADVISORY_FETCH_LIMITS.containsKey("telecom-outage")
                 && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("river")
                 && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("dam"), "river/dam excluded from REST polling (SSE only)");
     }
 
     // ----------------------------------------
-    // 🚫 無言破棄の禁止: 全18種別を1件ずつ流してどれも落ちないこと
+    // 🚫 無言破棄の禁止: 全19種別を1件ずつ流してどれも落ちないこと
     // ----------------------------------------
     private static void testNoSilentDiscard() {
         List<String> fixtures = List.of(QUAKE_JSON, EEW_JSON, TSUNAMI_JSON,
@@ -676,9 +734,9 @@ public final class A2sTest {
                 "{\"key\":\"typhoon:15\",\"kind\":\"typhoon\",\"time\":\"2026/11/28 09:00\",\"lines\":[\"台風第15号\"]}",
                 FLOOD_JSON, SEDIMENT_JSON, TORNADO_JSON, RECORD_RAIN_JSON, LINEAR_RAIN_JSON,
                 VOLCANO_JSON, RIVER_JSON, DAM_JSON, HEAT_JSON, EVACUATION_JSON,
-                QUAKE_ADVISORY_JSON, WEATHER_INFO_JSON, POWER_OUTAGE_JSON);
-        check(fixtures.size() == 18, "no-discard fixtures cover 18 kinds");
-        check(A2sConvert.EVENT_KINDS.size() == 18, "EVENT_KINDS has 18 entries");
+                QUAKE_ADVISORY_JSON, WEATHER_INFO_JSON, POWER_OUTAGE_JSON, TELECOM_OUTAGE_JSON);
+        check(fixtures.size() == 19, "no-discard fixtures cover 19 kinds");
+        check(A2sConvert.EVENT_KINDS.size() == 19, "EVENT_KINDS has 19 entries");
         for (String json : fixtures) {
             Map<String, Object> e = obj(json);
             String kind = String.valueOf(e.get("kind"));
