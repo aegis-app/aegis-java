@@ -477,6 +477,28 @@ public final class A2sTest {
 "totalHouseholds":120,"totalPeople":300,"official":true,"sourceUrl":"https://example.invalid/evac"}
 """;
 
+    private static final String QUAKE_ADVISORY_JSON = """
+{"key":"quake-advisory:気象庁:2026-11-28T09:00:00+09:00","kind":"quake-advisory","source":"jma-xml","sources":["jma-xml"],
+"category":"nankai-temporary","keyword":"巨大地震注意","office":"気象庁","title":"南海トラフ地震臨時情報（巨大地震注意）",
+"headline":"南海トラフ地震臨時情報が発表されました。","text":"本文テキスト",
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00"}
+""";
+
+    private static final String WEATHER_INFO_JSON = """
+{"key":"weather-info:前橋地方気象台:2026-11-28T09:00:00+09:00","kind":"weather-info","source":"jma-xml","sources":["jma-xml"],
+"office":"前橋地方気象台","title":"大雨に関する群馬県気象情報","category":"大雨","areas":["群馬県"],
+"reportDatetime":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"headline":"大雨に関する情報です。","text":"本文テキスト"}
+""";
+
+    private static final String POWER_OUTAGE_JSON = """
+{"key":"power-outage:tepco-pg:13","kind":"power-outage","source":"power-outage","sources":["power-outage"],
+"utilityId":"tepco-pg","utilityName":"東京電力パワーグリッド","prefCode":"13","prefName":"東京都","status":"ongoing",
+"municipalities":[{"name":"新宿区","households":1200,"householdsLabel":"約1,200軒","lessThan":false,"districts":[{"name":"西新宿","households":200,"householdsLabel":"約200軒","lessThan":false}]}],
+"totalHouseholds":1200,"totalHouseholdsLabel":"約1,200軒","reportedAt":"2026-11-28T09:00:00+09:00","time":"2026-11-28T09:00:00+09:00",
+"sourceUrl":"https://example.invalid/outage","transition":"occurred"}
+""";
+
     private static void testAdvisoryKinds() {
         // 🌊 洪水予報
         List<Event> flood = A2sConvert.convertEvent(obj(FLOOD_JSON), LOCS);
@@ -591,30 +613,72 @@ public final class A2sTest {
                 districts.toString());
         contains(A2sConvert.convertEvent(obj(evacMany), LOCS).get(0).body, "ほか2地区", "evacuation district cap 10 + rest");
 
+        // quake-advisory
+        Event qaev = A2sConvert.convertEvent(obj(QUAKE_ADVISORY_JSON), LOCS).get(0);
+        check(qaev.kind.equals("quake-advisory"), "quake-advisory internal kind");
+        check(qaev.title.equals("南海トラフ地震臨時情報（巨大地震注意）"), "quake-advisory title");
+        check(qaev.severity == Severity.HIGH && qaev.colorHex.equals("#ef6c00"), "quake-advisory 注意 severity/color");
+        contains(qaev.body, "分類: 南海トラフ地震臨時情報", "quake-advisory category label");
+        contains(qaev.body, "キーワード: 巨大地震注意", "quake-advisory keyword");
+        contains(qaev.body, "発表時刻: 2026-11-28T09:00:00+09:00", "quake-advisory report time");
+        String qaAlert = QUAKE_ADVISORY_JSON.replace("巨大地震注意", "巨大地震警戒");
+        check(A2sConvert.convertEvent(obj(qaAlert), LOCS).get(0).severity == Severity.CRITICAL, "quake-advisory 警戒 CRITICAL");
+        // weather-info
+        Event wiev = A2sConvert.convertEvent(obj(WEATHER_INFO_JSON), LOCS).get(0);
+        check(wiev.title.equals("大雨に関する群馬県気象情報"), "weather-info title");
+        contains(wiev.body, "分類: 大雨", "weather-info category");
+        contains(wiev.body, "対象地域: 群馬県", "weather-info areas");
+        // power-outage
+        Event poev = A2sConvert.convertEvent(obj(POWER_OUTAGE_JSON), LOCS).get(0);
+        check(poev.title.contains("東京都"), "power-outage title pref");
+        contains(poev.body, "合計: 約1,200軒", "power-outage total label");
+        contains(poev.body, "新宿区 約1,200軒", "power-outage municipality");
+        contains(poev.body, "西新宿 約200軒", "power-outage district pass-through");
+        contains(poev.body, "遷移: 新規発生", "power-outage transition label");
+        String poRec = POWER_OUTAGE_JSON.replace("\"status\":\"ongoing\"", "\"status\":\"recovered\"");
+        check(A2sConvert.convertEvent(obj(poRec), LOCS).get(0).title.startsWith("停電復旧"), "power-outage recovered title");
+        // extensions: EEW lgForecast, quake lg, tsunami observations
+        String eewLg = EEW_JSON.replace("\"areaScales\":[{\"pref\":\"群馬県\",\"name\":\"群馬県南部\",\"scale\":45,\"scaleTo\":99}]",
+                "\"lgForecast\":{\"from\":2,\"to\":3},\"areaScales\":[{\"pref\":\"群馬県\",\"name\":\"群馬県南部\",\"scale\":45,\"scaleTo\":99,\"lgFrom\":2,\"lgTo\":3}]");
+        Event lgEew = A2sConvert.convertEvent(obj(eewLg), LOCS).get(0);
+        contains(lgEew.body, "予想長周期地震動階級: 階級2〜階級3", "eew lgForecast plain classes");
+        contains(lgEew.body, "群馬県南部 階級2〜階級3", "eew area lg");
+        String quakeLg = QUAKE_JSON.replace("\"prefScales\"",
+                "\"lg\":{\"maxLgInt\":3,\"category\":2,\"areas\":[{\"pref\":\"群馬県\",\"name\":\"群馬県南部\",\"maxLgInt\":3}],\"stations\":[{\"name\":\"高崎市\",\"lgInt\":3}]},\"prefScales\"");
+        contains(A2sConvert.convertEvent(obj(quakeLg), LOCS).get(0).body, "長周期地震動階級: 最大階級3", "quake observed lg");
+        contains(A2sConvert.convertEvent(obj(quakeLg), LOCS).get(0).body, "カテゴリ2", "quake lg category");
+        contains(A2sConvert.convertEvent(obj(quakeLg), LOCS).get(0).body, "高崎市 階級3", "quake lg station");
+        String tsunamiObs = TSUNAMI_JSON.replace("\"areas\":[",
+                "\"observations\":[{\"station\":\"石巻\",\"observedAt\":\"2026/11/28 09:20\",\"height\":0.5,\"heightLabel\":\"0.5m\",\"offshore\":false},{\"station\":\"沖合GPS\",\"observedAt\":\"2026/11/28 09:15\",\"height\":0.3,\"heightLabel\":\"0.3m\",\"offshore\":true}],\"areas\":[");
+        Event tobs = A2sConvert.convertEvent(obj(tsunamiObs), LOCS).get(0);
+        contains(tobs.body, "津波観測値: 石巻 0.5m", "tsunami observation coastal");
+        contains(tobs.body, "沖合GPS（沖合） 0.3m", "tsunami observation offshore");
+
         // 🏷️ ラベル・色表の正典チェック
-        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 15, "kind labels cover all 15");
+        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 18, "kind labels cover all 18");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 5).equals("#212121"), "evac color L5 black");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 3).equals("#d32f2f"), "evac color L3 red");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", null).equals("#ef6c00"), "evac color no-level orange");
         check(aegis.parse.AdvisoryLabels.floodColor(5, false).equals("#8e24aa"), "flood color severity 5");
         check(aegis.parse.AdvisoryLabels.riverColor(-1).equals("#757575"), "river color missing");
         check(aegis.parse.AdvisoryLabels.heatColor(3).equals("#8e24aa"), "heat color level 3");
-        check(A2sClient.ADVISORY_FETCH_LIMITS.size() == 8
+        check(A2sClient.ADVISORY_FETCH_LIMITS.size() == 11
                 && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("river")
                 && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("dam"), "river/dam excluded from REST polling (SSE only)");
     }
 
     // ----------------------------------------
-    // 🚫 無言破棄の禁止: 全15種別を1件ずつ流してどれも落ちないこと
+    // 🚫 無言破棄の禁止: 全18種別を1件ずつ流してどれも落ちないこと
     // ----------------------------------------
     private static void testNoSilentDiscard() {
         List<String> fixtures = List.of(QUAKE_JSON, EEW_JSON, TSUNAMI_JSON,
                 warningJson("100000", "100010", "南部", "{\"code\":\"03\",\"name\":\"大雨警報\",\"status\":\"発表\",\"severity\":3}", false),
                 "{\"key\":\"typhoon:15\",\"kind\":\"typhoon\",\"time\":\"2026/11/28 09:00\",\"lines\":[\"台風第15号\"]}",
                 FLOOD_JSON, SEDIMENT_JSON, TORNADO_JSON, RECORD_RAIN_JSON, LINEAR_RAIN_JSON,
-                VOLCANO_JSON, RIVER_JSON, DAM_JSON, HEAT_JSON, EVACUATION_JSON);
-        check(fixtures.size() == 15, "no-discard fixtures cover 15 kinds");
-        check(A2sConvert.EVENT_KINDS.size() == 15, "EVENT_KINDS has 15 entries");
+                VOLCANO_JSON, RIVER_JSON, DAM_JSON, HEAT_JSON, EVACUATION_JSON,
+                QUAKE_ADVISORY_JSON, WEATHER_INFO_JSON, POWER_OUTAGE_JSON);
+        check(fixtures.size() == 18, "no-discard fixtures cover 18 kinds");
+        check(A2sConvert.EVENT_KINDS.size() == 18, "EVENT_KINDS has 18 entries");
         for (String json : fixtures) {
             Map<String, Object> e = obj(json);
             String kind = String.valueOf(e.get("kind"));
