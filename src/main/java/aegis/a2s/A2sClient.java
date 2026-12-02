@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 // ========================================
-// 📡 A2sClient — A2S（Aegis Alert System）への REST クライアント
+// 📡 A2sClient — A2S（Aegis Alert Service）への REST クライアント
 // ========================================
 // 📌 A2S は地震・津波・EEW を P2P / Wolfx から、気象警報・注意報と台風を
 // 気象庁から取り込み・正規化して配信する中継ハブ（aegis-app/aegis-alert-system）。
