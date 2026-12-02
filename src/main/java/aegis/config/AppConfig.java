@@ -2,6 +2,7 @@ package aegis.config;
 
 import aegis.core.Json;
 import aegis.core.Location;
+import aegis.core.Log;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -98,7 +99,7 @@ public final class AppConfig {
             if (!db.isEmpty() && db.contains("/")) cfg.storeDir = db.substring(0, db.lastIndexOf('/'));
             cfg.logPath = Json.str(m.get("log_path"), cfg.logPath);
         } catch (Exception e) {
-            System.err.println("[config] 読み込み失敗、デフォルトを使用: " + e.getMessage());
+            Log.warn("config", "読み込み失敗、デフォルトを使用", e);
         }
         return cfg;
     }

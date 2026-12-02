@@ -7,6 +7,7 @@ import aegis.config.AppConfig;
 import aegis.core.Event;
 import aegis.core.Json;
 import aegis.core.Location;
+import aegis.core.Log;
 import aegis.core.Scale;
 import aegis.core.Severity;
 import aegis.net.Http;
@@ -15,6 +16,7 @@ import aegis.store.SeenStore;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -35,6 +37,7 @@ public final class AegisTest {
     private AegisTest() {}
 
     public static void main(String[] args) throws Exception {
+        testLog();
         testScale();
         testEventAndJson();
         testConfig();
@@ -44,6 +47,36 @@ public final class AegisTest {
         testEngine();
         testMainAndDashboard();
         System.out.println("AegisTest: " + TestKit.passed + " checks passed");
+    }
+
+    // ----------------------------------------
+    // 📝 ログ標準（COMMON-SPEC §6 ファミリー標準）
+    // ----------------------------------------
+    private static void testLog() {
+        // 🕐 2026-12-02T05:19:33Z は JST で 14:19:33
+        Instant fixed = Instant.parse("2026-12-02T05:19:33Z");
+        check(Log.formatLogTime(fixed).equals("2026-12-02 14:19:33 JST"), "log time is JST wall clock");
+        check(Log.formatLogLine(Log.Level.WARN, "cwa", "本文", fixed)
+                .equals("2026-12-02 14:19:33 JST [WARN] [cwa] 本文"), "log line format");
+        check(Log.formatLogLine(Log.Level.INFO, "engine", "開始", fixed)
+                .equals("2026-12-02 14:19:33 JST [INFO] [engine] 開始"), "log line INFO");
+        check(Log.formatLogLine(Log.Level.ERROR, "a2s", "失敗", fixed)
+                .equals("2026-12-02 14:19:33 JST [ERROR] [a2s] 失敗"), "log line ERROR");
+        // 🧯 原因チェーン: 2段目以降は例外クラス名を前置して ← で連ねる
+        Exception chain = new RuntimeException("fetch failed",
+                new IllegalStateException("connect timeout",
+                        new java.io.IOException("refused")));
+        check(Log.describeError(chain)
+                .equals("fetch failed ← IllegalStateException: connect timeout ← IOException: refused"),
+                "describeError chain");
+        // 🧯 原因チェーンは最大4段で打ち切る
+        Exception deep = new Exception("e0", new Exception("e1", new Exception("e2",
+                new Exception("e3", new Exception("e4", new Exception("e5"))))));
+        check(Log.describeError(deep).equals("e0 ← Exception: e1 ← Exception: e2 ← Exception: e3"),
+                "describeError capped at 4");
+        check(Log.describeError(new IllegalArgumentException()).equals("IllegalArgumentException"),
+                "describeError no message falls back to class name");
+        check(Log.describeError(null).equals(""), "describeError null");
     }
 
     // ----------------------------------------

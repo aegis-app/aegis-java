@@ -1,5 +1,7 @@
 package aegis.store;
 
+import aegis.core.Log;
+
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,7 +107,7 @@ public final class SeenStore {
             Files.writeString(seenFile, sb.toString(), StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
         } catch (Exception e) {
-            System.err.println("[store] seen rewrite failed: " + e.getMessage());
+            Log.error("store", "seen rewrite failed", e);
         }
     }
 
@@ -143,7 +145,7 @@ public final class SeenStore {
             Files.writeString(seenFile, String.join("\t", sanitize(eventId), sanitize(kind), sanitize(title), sanitize(severity), date) + "\n",
                     StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (Exception e) {
-            System.err.println("[store] seen write failed: " + e.getMessage());
+            Log.error("store", "seen write failed", e);
         }
     }
 
@@ -156,7 +158,7 @@ public final class SeenStore {
             historyLines++;
             if (historyLines > HISTORY_MAX_LINES) rotateHistory();
         } catch (Exception e) {
-            System.err.println("[store] history write failed: " + e.getMessage());
+            Log.error("store", "history write failed", e);
         }
     }
 
@@ -170,7 +172,7 @@ public final class SeenStore {
                     StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             historyLines = keep.size();
         } catch (Exception e) {
-            System.err.println("[store] history rotate failed: " + e.getMessage());
+            Log.error("store", "history rotate failed", e);
         }
     }
 
@@ -193,7 +195,7 @@ public final class SeenStore {
                 rows.add(m);
             }
         } catch (Exception e) {
-            System.err.println("[store] history read failed: " + e.getMessage());
+            Log.error("store", "history read failed", e);
         }
         return rows;
     }
