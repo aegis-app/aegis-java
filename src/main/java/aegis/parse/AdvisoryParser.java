@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 // ========================================
-// 📋 AdvisoryParser — 警報系10種別の汎用変換
+// 📋 AdvisoryParser — 警報系13種別の汎用変換
 // ========================================
 // 📌 Aegis 系全体統一・段階 4: 従来このクライアントが検証で落として
 // いた10種別 (flood / sediment / tornado / record-rain / linear-rain /
@@ -27,10 +27,11 @@ import java.util.Map;
 public final class AdvisoryParser {
     private AdvisoryParser() {}
 
-    // 📋 対応する10種別 (ハブの種別文字列)
+    // 📋 対応する13種別 (ハブの種別文字列)
     public static final List<String> ADVISORY_KINDS = List.of(
             "flood", "sediment", "tornado", "record-rain", "linear-rain",
-            "volcano", "river", "dam", "heat", "evacuation");
+            "volcano", "river", "dam", "heat", "evacuation",
+            "quake-advisory", "weather-info", "power-outage");
 
     public static boolean isAdvisoryKind(String kind) {
         return ADVISORY_KINDS.contains(kind);
@@ -52,6 +53,9 @@ public final class AdvisoryParser {
             case "dam" -> dam(e);
             case "heat" -> heat(e);
             case "evacuation" -> evacuation(e);
+            case "quake-advisory" -> quakeAdvisory(e);
+            case "weather-info" -> weatherInfo(e);
+            case "power-outage" -> powerOutage(e);
             default -> null;
         };
     }
@@ -424,6 +428,90 @@ public final class AdvisoryParser {
                 meta(maxLevel != null ? "警戒レベル: " + AdvisoryLabels.evacuationLevelLabel(maxLevel) : null,
                         labelled("発表時刻", time),
                         totals.isEmpty() ? null : "対象: " + String.join("・", totals)),
+                lines, time);
+    }
+
+    // ----------------------------------------
+    // 地震関連臨時・解説情報 (quake-advisory)
+    // ----------------------------------------
+    private static Event quakeAdvisory(Map<String, Object> e) {
+        String category = Json.str(e.get("category"));
+        String keyword = Json.str(e.get("keyword"));
+        String title = Json.str(e.get("title"));
+        if (title.isEmpty()) title = AdvisoryLabels.quakeAdvisoryCategoryLabel(category);
+        Severity sev = "巨大地震警戒".equals(keyword) ? Severity.CRITICAL
+                : "巨大地震注意".equals(keyword) || "hokkaido-sanriku".equals(category) ? Severity.HIGH : Severity.MEDIUM;
+        String time = AdvisoryLabels.reportTime(e);
+        return build(e, "quake-advisory", title, sev,
+                AdvisoryLabels.quakeAdvisoryColor(category, keyword.isEmpty() ? null : keyword),
+                meta(labelled("分類", AdvisoryLabels.quakeAdvisoryCategoryLabel(category)),
+                        labelled("キーワード", keyword),
+                        labelled("発表官署", Json.str(e.get("office"))),
+                        labelled("発表時刻", time)),
+                textLines(Json.str(e.get("headline")), Json.str(e.get("text"))), time);
+    }
+
+    // ----------------------------------------
+    // 気象情報 (weather-info)
+    // ----------------------------------------
+    private static Event weatherInfo(Map<String, Object> e) {
+        String title = Json.str(e.get("title"), "気象情報");
+        String time = AdvisoryLabels.reportTime(e);
+        return build(e, "weather-info", title, Severity.MEDIUM, AdvisoryLabels.WEATHER_INFO_COLOR,
+                meta(labelled("分類", Json.str(e.get("category"))),
+                        labelled("対象地域", String.join("、", strList(e.get("areas")))),
+                        labelled("発表官署", Json.str(e.get("office"))),
+                        labelled("発表時刻", time)),
+                textLines(Json.str(e.get("headline")), Json.str(e.get("text"))), time);
+    }
+
+    // ----------------------------------------
+    // 停電情報 (power-outage)
+    // ----------------------------------------
+    private static Event powerOutage(Map<String, Object> e) {
+        boolean recovered = "recovered".equals(Json.str(e.get("status")));
+        String transition = Json.str(e.get("transition"));
+        List<String> lines = new ArrayList<>();
+        List<Object> munis = Json.arr(e.get("municipalities"));
+        if (!munis.isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            for (Object mObj : munis) {
+                Map<String, Object> m = Json.obj(mObj);
+                String name = Json.str(m.get("name"));
+                if (name.isEmpty()) continue;
+                String label = Json.str(m.get("householdsLabel"));
+                StringBuilder sb = new StringBuilder(name);
+                if (!label.isEmpty()) sb.append(" ").append(label);
+                // districts pass through explicitly
+                List<Object> districts = Json.arr(m.get("districts"));
+                if (!districts.isEmpty()) {
+                    List<String> ds = new ArrayList<>();
+                    for (Object dObj : districts) {
+                        Map<String, Object> d = Json.obj(dObj);
+                        String dn = Json.str(d.get("name"));
+                        if (dn.isEmpty()) continue;
+                        String dl = Json.str(d.get("householdsLabel"));
+                        ds.add(dl.isEmpty() ? dn : dn + " " + dl);
+                    }
+                    if (!ds.isEmpty()) sb.append("（").append(String.join("、", ds)).append("）");
+                }
+                parts.add(sb.toString());
+            }
+            if (!parts.isEmpty()) lines.add("停電市区町村: " + String.join("、", parts));
+        }
+        String url = Json.str(e.get("sourceUrl"));
+        if (!url.isEmpty()) lines.add("出典: " + url);
+        String time = Json.str(e.get("reportedAt"), Json.str(e.get("time")));
+        String total = Json.str(e.get("totalHouseholdsLabel"));
+        String title = (recovered ? "停電復旧 " : "停電情報 ") + Json.str(e.get("prefName")) + "（" + Json.str(e.get("utilityName")) + "）";
+        return build(e, "power-outage", title.trim(), recovered ? Severity.MEDIUM : Severity.HIGH,
+                recovered ? AdvisoryLabels.POWER_OUTAGE_RECOVERED_COLOR : AdvisoryLabels.POWER_OUTAGE_COLOR,
+                meta(labelled("事業者", Json.str(e.get("utilityName"))),
+                        labelled("都道府県", Json.str(e.get("prefName"))),
+                        labelled("状態", recovered ? "復旧" : "停電中"),
+                        labelled("遷移", AdvisoryLabels.powerOutageTransitionLabel(transition)),
+                        total.isEmpty() ? null : "合計: " + total,
+                        labelled("発表時刻", time)),
                 lines, time);
     }
 }

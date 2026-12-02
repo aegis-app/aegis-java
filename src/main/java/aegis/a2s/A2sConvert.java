@@ -54,7 +54,7 @@ public final class A2sConvert {
                     && e.get("warnings") instanceof List
                     && e.get("maxSeverity") instanceof Number;
             case "typhoon" -> e.get("lines") instanceof List;
-            // 📋 警報系10種別 (段階 4 で追加)。種別ごとの最小必須項目だけを
+            // 📋 警報系13種別 (段階 4 で10種別、カバレッジ拡張で3種別追加)。種別ごとの最小必須項目だけを
             // ここで確認し、残りは AdvisoryParser が防御的に読む (欠けた
             // 項目は落とさず空として扱う項目もあるため、検証で落とすのは
             // 「その種別として意味をなさない」場合に限る)
@@ -82,15 +82,27 @@ public final class A2sConvert {
                     && e.get("cityName") instanceof String
                     && e.get("status") instanceof String
                     && e.get("districts") instanceof List;
+            case "quake-advisory" -> e.get("category") instanceof String
+                    && e.get("title") instanceof String
+                    && e.get("reportDatetime") instanceof String;
+            case "weather-info" -> e.get("title") instanceof String
+                    && e.get("category") instanceof String
+                    && e.get("areas") instanceof List
+                    && e.get("reportDatetime") instanceof String;
+            case "power-outage" -> e.get("utilityId") instanceof String
+                    && e.get("prefName") instanceof String
+                    && e.get("status") instanceof String
+                    && e.get("municipalities") instanceof List;
             default -> false;
         };
     }
 
-    // 📋 ハブの全15種別 (検証の対象種別。EVENT_KINDS と一致させる)
+    // 📋 ハブの全18種別 (検証の対象種別。EVENT_KINDS と一致させる)
     public static final List<String> EVENT_KINDS = List.of(
             "quake", "eew", "tsunami", "warning", "typhoon",
             "flood", "sediment", "tornado", "record-rain", "linear-rain",
-            "volcano", "river", "dam", "heat", "evacuation");
+            "volcano", "river", "dam", "heat", "evacuation",
+            "quake-advisory", "weather-info", "power-outage");
 
     // 📝 数値は内部形式の流儀に合わせて Double で載せる。null（不明）の項目は
     // キー自体を載せないことで、既存パーサの「欠落 = 不明」処理に乗せる
@@ -156,6 +168,8 @@ public final class A2sConvert {
         if (!originTime.isEmpty()) item.put("originTime", originTime);
         String tsunamiText = Json.str(e.get("tsunamiText"));
         if (!tsunamiText.isEmpty()) item.put("tsunamiText", tsunamiText);
+        // Observed LPGM (lg) passes through untouched for QuakeParser display; null/absent = unknown
+        if (e.get("lg") instanceof Map) item.put("lg", e.get("lg"));
         return item;
     }
 
@@ -196,6 +210,8 @@ public final class A2sConvert {
             // 📏 上限 scaleTo（99=程度以上）も載せる。地点別予想震度は A2S では
             // 生成されないため、この areaScales から EewParser 側で導出を行う
             putNum(area, "scaleTo", a.get("scaleTo"));
+            putNum(area, "lgFrom", a.get("lgFrom"));
+            putNum(area, "lgTo", a.get("lgTo"));
             String at = arrivalByPref.get(pref);
             if (at != null) area.put("arrivalTime", at);
             areas.add(area);
@@ -221,6 +237,7 @@ public final class A2sConvert {
         if (!eventId.isEmpty()) item.put("eventId", eventId);
         item.put("earthquake", eq);
         item.put("areas", areas);
+        if (e.get("lgForecast") instanceof Map) item.put("lgForecast", e.get("lgForecast"));
         return item;
     }
 
@@ -260,6 +277,7 @@ public final class A2sConvert {
         item.put("time", Json.str(e.get("time")));
         item.put("cancelled", Json.bool(e.get("cancelled")));
         item.put("areas", areas);
+        if (e.get("observations") instanceof List) item.put("observations", e.get("observations"));
         return item;
     }
 
@@ -406,7 +424,7 @@ public final class A2sConvert {
                 Event ev = typhoonToEvent(e);
                 yield ev == null ? List.of() : List.of(ev);
             }
-            // 📋 警報系10種別は汎用変換 (AdvisoryParser) で1件になる。
+            // 📋 警報系13種別は汎用変換 (AdvisoryParser) で1件になる。
             // 検証を通った種別をここで落とすことはない
             default -> {
                 Event ev = AdvisoryParser.isAdvisoryKind(kind) ? AdvisoryParser.parse(e) : null;
@@ -430,6 +448,9 @@ public final class A2sConvert {
                 case "heat" -> "A.A.S（環境省 熱中症予防情報サイト）";
                 // 🏃 避難情報は公式/非公式で出典名を変える (Bot の規則:
                 // 公式は都道府県ポータル名、非公式は媒体名そのもの)
+                case "quake-advisory" -> "A.A.S（気象庁 地震関連臨時・解説情報）";
+                case "weather-info" -> "A.A.S（気象庁 気象情報）";
+                case "power-outage" -> "A.A.S（電力会社 停電情報）";
                 case "evacuation" -> "A.A.S（" + AdvisoryLabels.evacuationSourceLabel(
                         Json.bool(e.get("official")), Json.str(e.get("prefName"))) + "）";
                 default -> "A.A.S（P2P地震情報・気象庁）";
