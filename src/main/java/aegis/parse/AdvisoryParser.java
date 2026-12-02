@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 // ========================================
-// 📋 AdvisoryParser — 警報系13種別の汎用変換
+// 📋 AdvisoryParser — 警報系14種別の汎用変換
 // ========================================
 // 📌 Aegis 系全体統一・段階 4: 従来このクライアントが検証で落として
 // いた10種別 (flood / sediment / tornado / record-rain / linear-rain /
@@ -27,11 +27,11 @@ import java.util.Map;
 public final class AdvisoryParser {
     private AdvisoryParser() {}
 
-    // 📋 対応する13種別 (ハブの種別文字列)
+    // 📋 対応する14種別 (ハブの種別文字列)
     public static final List<String> ADVISORY_KINDS = List.of(
             "flood", "sediment", "tornado", "record-rain", "linear-rain",
             "volcano", "river", "dam", "heat", "evacuation",
-            "quake-advisory", "weather-info", "power-outage");
+            "quake-advisory", "weather-info", "power-outage", "telecom-outage");
 
     public static boolean isAdvisoryKind(String kind) {
         return ADVISORY_KINDS.contains(kind);
@@ -56,6 +56,7 @@ public final class AdvisoryParser {
             case "quake-advisory" -> quakeAdvisory(e);
             case "weather-info" -> weatherInfo(e);
             case "power-outage" -> powerOutage(e);
+            case "telecom-outage" -> telecomOutage(e);
             default -> null;
         };
     }
@@ -512,6 +513,66 @@ public final class AdvisoryParser {
                         labelled("遷移", AdvisoryLabels.powerOutageTransitionLabel(transition)),
                         total.isEmpty() ? null : "合計: " + total,
                         labelled("発表時刻", time)),
+                lines, time);
+    }
+
+    // ----------------------------------------
+    // 通信障害情報 (telecom-outage)
+    // ----------------------------------------
+    // 📌 有効集合型 (停電情報と同じ)。スコープは事業者で、復旧
+    // (recovered) は配信専用イベント。状態は必ず日本語ラベルで出し、
+    // ハブの英語値をそのまま表示しない (未知の値は素通し)。
+    // docomo はエリア (都道府県) ごとに状態が付くため併記し、
+    // 他事業者は状態なしのエリア行をそのまま出す
+    private static Event telecomOutage(Map<String, Object> e) {
+        String status = Json.str(e.get("status"));
+        boolean recovered = "recovered".equals(status);
+        String statusLabel = AdvisoryLabels.telecomOutageStatusLabel(status);
+        List<String> lines = new ArrayList<>();
+        // 📍 影響エリア (先頭10件＋ほかN件)
+        List<Object> areas = Json.arr(e.get("areas"));
+        if (!areas.isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            int limit = Math.min(AdvisoryLabels.TELECOM_AREA_LIMIT, areas.size());
+            for (Object aObj : areas.subList(0, limit)) {
+                Map<String, Object> a = Json.obj(aObj);
+                String name = Json.str(a.get("name"));
+                if (name.isEmpty()) continue;
+                String aStatus = Json.str(a.get("status"));
+                parts.add(aStatus.isEmpty() ? name
+                        : name + "（" + AdvisoryLabels.telecomOutageStatusLabel(aStatus) + "）");
+            }
+            int rest = areas.size() - parts.size();
+            if (!parts.isEmpty()) lines.add("影響エリア（" + areas.size() + "件）: "
+                    + String.join("、", parts) + (rest > 0 ? " ほか" + rest + "件" : ""));
+        }
+        // 📝 概要 (対象サービス・原因などの短い抜粋。ハブ側で上限300字)
+        String detail = Json.str(e.get("detail"));
+        if (!detail.isEmpty()) lines.add("概要: " + detail);
+        String url = Json.str(e.get("sourceUrl"));
+        if (!url.isEmpty()) lines.add("出典: " + url);
+        // 🕐 時刻は意味を取り違えないラベルで出す: 発生 (startedAt) /
+        // 復旧 (endedAt) / 出典の掲載・更新 (reportedAt)。代表時刻は
+        // ハブの time (= startedAt、無ければ reportedAt)
+        String startedAt = Json.str(e.get("startedAt"));
+        String endedAt = Json.str(e.get("endedAt"));
+        String reportedAt = Json.str(e.get("reportedAt"));
+        String time = Json.str(e.get("time"));
+        if (time.isEmpty()) time = startedAt.isEmpty() ? reportedAt : startedAt;
+        String carrierName = Json.str(e.get("carrierName"));
+        String title = (recovered ? "通信障害復旧 " : "通信障害 ") + carrierName
+                + (recovered || statusLabel.isEmpty() ? "" : "（" + statusLabel + "）");
+        Severity sev = recovered ? Severity.MEDIUM
+                : "down".equals(status) ? Severity.HIGH : Severity.MEDIUM;
+        String color = recovered ? AdvisoryLabels.TELECOM_OUTAGE_RECOVERED_COLOR
+                : "down".equals(status) ? AdvisoryLabels.TELECOM_OUTAGE_DOWN_COLOR
+                : AdvisoryLabels.TELECOM_OUTAGE_DEGRADED_COLOR;
+        return build(e, "telecom-outage", title.trim(), sev, color,
+                meta(labelled("事業者", carrierName),
+                        labelled("状態", statusLabel),
+                        labelled("発生時刻", startedAt),
+                        labelled("復旧時刻", endedAt),
+                        labelled("掲載時刻", reportedAt)),
                 lines, time);
     }
 }
