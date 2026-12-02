@@ -5,7 +5,7 @@ import aegis.core.Json;
 import java.util.Map;
 
 // ========================================
-// 🏷️ AdvisoryLabels — 警報系10種別のラベル・色表
+// 🏷️ AdvisoryLabels — 警報系13種別のラベル・色表
 // ========================================
 // 📝 文言と色の正は Aegis Bot の embed 正典 (aegis-bot src/embeds/<kind>.ts)。
 // Aegis 系全体統一・段階 4 で、従来このクライアントが落としていた
@@ -19,7 +19,7 @@ public final class AdvisoryLabels {
     private AdvisoryLabels() {}
 
     // ----------------------------------------
-    // 🏷️ 種別名 (ハブの15種別すべて)
+    // 🏷️ 種別名 (ハブの18種別すべて)
     // ----------------------------------------
     public static final Map<String, String> KIND_LABELS = Map.ofEntries(
             Map.entry("quake", "地震情報"),
@@ -36,7 +36,10 @@ public final class AdvisoryLabels {
             Map.entry("river", "河川情報"),
             Map.entry("dam", "ダム情報"),
             Map.entry("heat", "熱中症警戒アラート"),
-            Map.entry("evacuation", "避難情報"));
+            Map.entry("evacuation", "避難情報"),
+            Map.entry("quake-advisory", "地震関連臨時・解説情報"),
+            Map.entry("weather-info", "気象情報"),
+            Map.entry("power-outage", "停電情報"));
 
     // 🏷️ 種別名。表に無い種別はハブの種別文字列そのままを返す
     public static String kindLabel(String kind) {
@@ -50,6 +53,36 @@ public final class AdvisoryLabels {
     public static final String TORNADO_COLOR = "#e64a19";
     public static final String RECORD_RAIN_COLOR = "#5e35b1";
     public static final String LINEAR_RAIN_COLOR = "#5e35b1";
+    public static final String WEATHER_INFO_COLOR = "#607d8b";
+    public static final String POWER_OUTAGE_COLOR = "#e64a19";
+    public static final String POWER_OUTAGE_RECOVERED_COLOR = "#43a047";
+
+    // quake-advisory colours: 警戒=red, 注意/北海道・三陸=orange, 調査中=yellow-dark, else grey-blue
+    public static String quakeAdvisoryColor(String category, String keyword) {
+        if ("巨大地震警戒".equals(keyword)) return "#d32f2f";
+        if ("巨大地震注意".equals(keyword) || "hokkaido-sanriku".equals(category)) return "#ef6c00";
+        if ("調査中".equals(keyword)) return "#f9a825";
+        return "#607d8b";
+    }
+    // power-outage transition labels (hub vocabulary -> Japanese; unknown values pass through raw)
+    public static String powerOutageTransitionLabel(String transition) {
+        return switch (transition == null ? "" : transition) {
+            case "occurred" -> "新規発生";
+            case "grew" -> "増加";
+            case "shrank" -> "減少（部分復旧）";
+            case "changed" -> "内訳変更";
+            case "recovered" -> "全復旧";
+            default -> transition == null ? "" : transition;
+        };
+    }
+    public static String quakeAdvisoryCategoryLabel(String category) {
+        return switch (category == null ? "" : category) {
+            case "nankai-temporary" -> "南海トラフ地震臨時情報";
+            case "nankai-commentary" -> "南海トラフ地震関連解説情報";
+            case "hokkaido-sanriku" -> "北海道・三陸沖後発地震注意情報";
+            default -> category == null ? "" : category;
+        };
+    }
 
     // 🌊 洪水予報の色 (Bot flood.ts: 解除・重要度0は緑、氾濫発生は紫、
     // 危険は赤、警戒は橙、注意は黄)

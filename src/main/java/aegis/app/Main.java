@@ -124,7 +124,7 @@ return new CheckResult(name, false, "失敗: " + (msg == null || msg.isEmpty()? 
 private static int runDiagnostics(AppConfig cfg) {
 List<CheckResult> results = new ArrayList<>();
 Location loc0 = cfg.locations.isEmpty()? null: cfg.locations.get(0);
-// 📡 全15種別の情報源は A2S のみ。未設定時は A2S 対象が
+// 📡 全18種別の情報源は A2S のみ。未設定時は A2S 対象が
 // 取得できない状態として失敗扱いで明示する
 if (cfg.a2sEnabled()) {
 results.add(probe("A.A.S 稼働状態 (status)", () -> {
@@ -147,7 +147,7 @@ List<Event> v = A2sClient.fetchTyphoons(cfg.a2sUrl, cfg.a2sToken);
 return v.isEmpty()? "台風なし": v.size() + "件";
 }));
 } else {
-results.add(new CheckResult("A.A.S 連携 (全15種別の情報源)", false,
+results.add(new CheckResult("A.A.S 連携 (全18種別の情報源)", false,
 "未設定: a2s_url / a2s_token (または A2S_URL / A2S_TOKEN) が必要です"));
 }
 if (loc0!= null) {
