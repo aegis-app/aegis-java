@@ -67,7 +67,7 @@ public final class QuakeParser {
                             int typeRank, String eqTime, String place, double mag, int depth,
                             int maxScale, String tsunamiDom, List<Object> points,
                             double lat, double lon, boolean hasCoord,
-                            String originTime, String tsunamiText) {}
+                            String originTime, String tsunamiText, String lgNote) {}
 
     private static QuakeRec parseRec(Map<String, Object> item) {
         Map<String, Object> eq = Json.obj(item.get("earthquake"));
@@ -96,7 +96,38 @@ public final class QuakeParser {
                 Json.arr(item.get("points")),
                 hasCoord ? latRaw : 0, hasCoord ? lonRaw : 0, hasCoord,
                 Json.str(item.get("originTime")),
-                Json.str(item.get("tsunamiText")));
+                Json.str(item.get("tsunamiText")),
+                lgNote(item.get("lg")));
+    }
+
+    public static String lgNote(Object lgObj) {
+        Map<String, Object> lg = Json.obj(lgObj);
+        if (lg.isEmpty()) return "";
+        Integer maxLg = aegis.parse.AdvisoryLabels.intOrNull(lg.get("maxLgInt"));
+        if (maxLg == null) return "";
+        StringBuilder sb = new StringBuilder("長周期地震動階級: 最大階級" + maxLg);
+        Integer category = aegis.parse.AdvisoryLabels.intOrNull(lg.get("category"));
+        if (category != null) sb.append("（カテゴリ").append(category).append("）");
+        List<String> areas = new ArrayList<>();
+        for (Object aObj : Json.arr(lg.get("areas"))) {
+            Map<String, Object> a = Json.obj(aObj);
+            Integer v = aegis.parse.AdvisoryLabels.intOrNull(a.get("maxLgInt"));
+            String name = Json.str(a.get("name"), Json.str(a.get("pref")));
+            if (v != null && !name.isEmpty()) areas.add(name + " 階級" + v);
+        }
+        if (!areas.isEmpty()) sb.append("（").append(String.join("、", areas.subList(0, Math.min(6, areas.size())))).append(areas.size() > 6 ? " ほか" + (areas.size()-6) + "区域" : "").append("）");
+        List<Object> stations = Json.arr(lg.get("stations"));
+        if (!stations.isEmpty()) {
+            List<String> ss = new ArrayList<>();
+            for (Object sObj : stations.subList(0, Math.min(6, stations.size()))) {
+                Map<String, Object> s = Json.obj(sObj);
+                Integer v = aegis.parse.AdvisoryLabels.intOrNull(s.get("lgInt"));
+                String name = Json.str(s.get("name"));
+                if (v != null && !name.isEmpty()) ss.add(name + " 階級" + v);
+            }
+            if (!ss.isEmpty()) sb.append(" / 観測点別長周期地震動階級: ").append(String.join("、", ss)).append(stations.size() > 6 ? " ほか" + (stations.size()-6) + "地点" : "");
+        }
+        return sb.toString();
     }
 
     // 🌏 同一地震かどうかの判定: 発生時刻が一致し、かつ（震源名が一致するか、
@@ -160,9 +191,11 @@ public final class QuakeParser {
         boolean hasCoord = false;
         String originTime = "";
         String tsunamiText = "";
+        String lgNote = "";
         for (QuakeRec r : sorted) {
             if (originTime.isEmpty() && !r.originTime().isEmpty()) originTime = r.originTime();
             if (tsunamiText.isEmpty() && !r.tsunamiText().isEmpty()) tsunamiText = r.tsunamiText();
+            if (lgNote.isEmpty() && !r.lgNote().isEmpty()) lgNote = r.lgNote();
             if (place.isEmpty() && !r.place().isEmpty()) place = r.place();
             if (mag < 0 && r.mag() >= 0) mag = r.mag();
             // 🌏 深さは判明値（>= 0）のある報からのみ採用する。-1 は震源未確定
@@ -191,6 +224,7 @@ public final class QuakeParser {
         // 🌏 国外地震の付帯情報: 発生時刻の原表記と電文コメント原文を落とさない
         if (!originTime.isEmpty()) tsunamiNote += " / 発生（原表記）: " + originTime;
         if (!tsunamiText.isEmpty()) tsunamiNote += " / 津波コメント: " + tsunamiText;
+        if (!lgNote.isEmpty()) tsunamiNote += " / " + lgNote;
         // 🌏 最大震度を観測した地点（points から）。登録地点の市区町村と一致する観測点を
         // 先頭一致より優先する
         String topNote = "";

@@ -116,6 +116,8 @@ if (!prefs.isEmpty()) body.append(" / 対象: ").append(String.join("、", prefs
 // 🌏 地域別予想震度（推定）: areas の区域名と予想震度を震度上位から列挙する
 String areaScaleNote = areaScaleNote(item);
 if (!areaScaleNote.isEmpty()) body.append(" / ").append(areaScaleNote);
+String lgNote = lgForecastNote(item);
+if (!lgNote.isEmpty()) body.append(" / ").append(lgNote);
 // 🌏 登録地点の予想震度と主要動到達予想（生成時点の静的テキスト）。
 // いずれも取消報には付けない
 if (!cancel) {
@@ -309,6 +311,30 @@ if (sc <= 0) continue;
 notes.add(loc.name() + ": 予想震度" + Scale.toStr(sc) + "（推定）");
 }
 return notes;
+}
+
+// Predicted LPGM (plain classes 1-4, NOT shindo scale)
+public static String lgForecastNote(Map<String, Object> item) {
+Map<String, Object> lg = Json.obj(item.get("lgForecast"));
+List<String> parts = new ArrayList<>();
+if (!lg.isEmpty() && lg.get("from") instanceof Number f) {
+int from = f.intValue();
+String s = "予想長周期地震動階級: 階級" + from;
+if (lg.get("to") instanceof Number toN && toN.intValue() != from) s += "〜階級" + toN.intValue();
+parts.add(s);
+}
+List<String> areaParts = new ArrayList<>();
+for (Object aObj: Json.arr(item.get("areas"))) {
+Map<String, Object> a = Json.obj(aObj);
+if (!(a.get("lgFrom") instanceof Number lf)) continue;
+String name = Json.str(a.get("name"), Json.str(a.get("pref")));
+if (name.isEmpty()) continue;
+String s = name + " 階級" + lf.intValue();
+if (a.get("lgTo") instanceof Number lt && lt.intValue() != lf.intValue()) s += "〜階級" + lt.intValue();
+areaParts.add(s);
+}
+if (!areaParts.isEmpty()) parts.add("区域別予想長周期地震動階級: " + String.join("、", areaParts.subList(0, Math.min(6, areaParts.size()))) + (areaParts.size() > 6 ? " ほか" + (areaParts.size()-6) + "区域" : ""));
+return String.join(" / ", parts);
 }
 
 // 🚨 地域別予想震度ノート（テスト対象）。areas の区域名と予想震度を震度の高い順に

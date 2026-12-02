@@ -49,8 +49,9 @@ public final class TsunamiParser {
             // 🖥️ 地域はグレード別にグループ化して表示する。最大グレードのラベルを
             // 全地域に被せず、グループごとに件数を絞る場合は「ほかN区域」を付記する
             String areaTxt = areaText(item);
+            String obsTxt = observationsText(item);
             Event ev = new Event("tsunami", label + "（" + areaTxt + "）",
-                    "対象地域: " + areaTxt + " / 発表: " + Json.str(item.get("time")));
+                    "対象地域: " + areaTxt + " / 発表: " + Json.str(item.get("time")) + (obsTxt.isEmpty() ? "" : " / " + obsTxt));
             ev.severity = sev;
             ev.source = "A.A.S（気象庁 津波情報）";
             ev.eventId = Json.str(item.get("id"));
@@ -60,6 +61,27 @@ public final class TsunamiParser {
             events.add(ev);
         }
         return events;
+    }
+
+    public static String observationsText(Map<String, Object> item) {
+        List<Object> obs = Json.arr(item.get("observations"));
+        if (obs.isEmpty()) return "";
+        List<String> parts = new ArrayList<>();
+        for (Object oObj : obs.subList(0, Math.min(6, obs.size()))) {
+            Map<String, Object> o = Json.obj(oObj);
+            String station = Json.str(o.get("station"));
+            if (station.isEmpty()) continue;
+            StringBuilder sb = new StringBuilder(station);
+            if (Json.bool(o.get("offshore"))) sb.append("（沖合）");
+            String label = Json.str(o.get("heightLabel"));
+            if (!label.isEmpty()) sb.append(" ").append(label);
+            else if (o.get("height") instanceof Number h) sb.append(" ").append(h).append("m");
+            String at = Json.str(o.get("observedAt"));
+            if (!at.isEmpty()) sb.append("（観測 ").append(at).append("）");
+            parts.add(sb.toString());
+        }
+        if (parts.isEmpty()) return "";
+        return "津波観測値: " + String.join("、", parts) + (obs.size() > 6 ? " ほか" + (obs.size()-6) + "地点" : "");
     }
 
     // 🌊 対象地域テキスト: areas を grade ごとにグループ化し、「大津波警報: A、B /
