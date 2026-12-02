@@ -5,7 +5,7 @@ import aegis.core.Json;
 import java.util.Map;
 
 // ========================================
-// 🏷️ AdvisoryLabels — 警報系13種別のラベル・色表
+// 🏷️ AdvisoryLabels — 警報系14種別のラベル・色表
 // ========================================
 // 📝 文言と色の正は Aegis Bot の embed 正典 (aegis-bot src/embeds/<kind>.ts)。
 // Aegis 系全体統一・段階 4 で、従来このクライアントが落としていた
@@ -19,7 +19,7 @@ public final class AdvisoryLabels {
     private AdvisoryLabels() {}
 
     // ----------------------------------------
-    // 🏷️ 種別名 (ハブの18種別すべて)
+    // 🏷️ 種別名 (ハブの19種別すべて)
     // ----------------------------------------
     public static final Map<String, String> KIND_LABELS = Map.ofEntries(
             Map.entry("quake", "地震情報"),
@@ -39,7 +39,8 @@ public final class AdvisoryLabels {
             Map.entry("evacuation", "避難情報"),
             Map.entry("quake-advisory", "地震関連臨時・解説情報"),
             Map.entry("weather-info", "気象情報"),
-            Map.entry("power-outage", "停電情報"));
+            Map.entry("power-outage", "停電情報"),
+            Map.entry("telecom-outage", "通信障害情報"));
 
     // 🏷️ 種別名。表に無い種別はハブの種別文字列そのままを返す
     public static String kindLabel(String kind) {
@@ -56,6 +57,23 @@ public final class AdvisoryLabels {
     public static final String WEATHER_INFO_COLOR = "#607d8b";
     public static final String POWER_OUTAGE_COLOR = "#e64a19";
     public static final String POWER_OUTAGE_RECOVERED_COLOR = "#43a047";
+    public static final String TELECOM_OUTAGE_DOWN_COLOR = "#d32f2f";
+    public static final String TELECOM_OUTAGE_DEGRADED_COLOR = "#ef6c00";
+    public static final String TELECOM_OUTAGE_RECOVERED_COLOR = "#43a047";
+
+    // telecom-outage status labels (hub vocabulary -> Japanese; unknown values pass through raw).
+    // Used both for the event status and for docomo's per-prefecture area status.
+    public static String telecomOutageStatusLabel(String status) {
+        return switch (status == null ? "" : status) {
+            case "degraded" -> "利用しづらい";
+            case "down" -> "利用不可";
+            case "recovered" -> "復旧";
+            default -> status == null ? "" : status;
+        };
+    }
+
+    // 📋 影響エリアの表示上限 (先頭10件＋ほかN件。避難情報の地区上限と同じ流儀)
+    public static final int TELECOM_AREA_LIMIT = 10;
 
     // quake-advisory colours: 警戒=red, 注意/北海道・三陸=orange, 調査中=yellow-dark, else grey-blue
     public static String quakeAdvisoryColor(String category, String keyword) {
