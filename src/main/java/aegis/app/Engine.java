@@ -4,6 +4,7 @@ import aegis.a2s.A2sClient;
 import aegis.a2s.A2sStream;
 import aegis.config.AppConfig;
 import aegis.core.Event;
+import aegis.core.Log;
 import aegis.core.Severity;
 import aegis.news.NewsFeed;
 import aegis.notify.Notifiers;
@@ -68,10 +69,10 @@ public final class Engine {
     public List<Event> checkQuakes() {
         if (!cfg.a2sEnabled()) return List.of();
         List<Future<List<Event>>> fs = new ArrayList<>();
-        fs.add(FETCH_POOL.submit(() -> { try { return A2sClient.fetchQuakes(cfg.a2sUrl, cfg.a2sToken, 10, cfg.locations); } catch (Exception e) { System.err.println("[engine] A2S fetchQuakes failed: " + e.getMessage()); return List.of(); } }));
-        fs.add(FETCH_POOL.submit(() -> { try { return A2sClient.fetchTsunami(cfg.a2sUrl, cfg.a2sToken, 5); } catch (Exception e) { System.err.println("[engine] A2S fetchTsunami failed: " + e.getMessage()); return List.of(); } }));
+        fs.add(FETCH_POOL.submit(() -> { try { return A2sClient.fetchQuakes(cfg.a2sUrl, cfg.a2sToken, 10, cfg.locations); } catch (Exception e) { Log.error("engine", "A2S fetchQuakes failed", e); return List.of(); } }));
+        fs.add(FETCH_POOL.submit(() -> { try { return A2sClient.fetchTsunami(cfg.a2sUrl, cfg.a2sToken, 5); } catch (Exception e) { Log.error("engine", "A2S fetchTsunami failed", e); return List.of(); } }));
         // 🚨 EEW の取得窓は 15 件。続報・取消報が他地域の速報に埋もれて取りこぼされないよう広めに取る
-        fs.add(FETCH_POOL.submit(() -> { try { return A2sClient.fetchEew(cfg.a2sUrl, cfg.a2sToken, EEW_FETCH_LIMIT, cfg.locations); } catch (Exception e) { System.err.println("[engine] A2S fetchEew failed: " + e.getMessage()); return List.of(); } }));
+        fs.add(FETCH_POOL.submit(() -> { try { return A2sClient.fetchEew(cfg.a2sUrl, cfg.a2sToken, EEW_FETCH_LIMIT, cfg.locations); } catch (Exception e) { Log.error("engine", "A2S fetchEew failed", e); return List.of(); } }));
         return joinAll(fs);
     }
 
@@ -82,7 +83,7 @@ public final class Engine {
     public List<Event> checkEew() {
         if (!cfg.a2sEnabled()) return List.of();
         try { return A2sClient.fetchEew(cfg.a2sUrl, cfg.a2sToken, EEW_FETCH_LIMIT, cfg.locations); }
-        catch (Exception e) { System.err.println("[engine] A2S fetchEew failed: " + e.getMessage()); return List.of(); }
+        catch (Exception e) { Log.error("engine", "A2S fetchEew failed", e); return List.of(); }
     }
 
     // ⚠️ 気象警報・注意報のチェック。取得元は A2S のみ
@@ -90,7 +91,7 @@ public final class Engine {
         if (!cfg.a2sEnabled()) return List.of();
         List<Event> out = new ArrayList<>();
         try { out.addAll(A2sClient.fetchWarnings(cfg.a2sUrl, cfg.a2sToken, cfg.locations)); }
-        catch (Exception e) { System.err.println("[engine] A2S fetchWarnings failed: " + e.getMessage()); }
+        catch (Exception e) { Log.error("engine", "A2S fetchWarnings failed", e); }
         // 📋 警報系10種別のうち REST ポーリング対象の8種別 (洪水・土砂・
         // 竜巻・記録的短時間大雨・線状降水帯・火山・熱中症・避難) も
         // 気象チェックの間隔で取る。河川・ダムは状態遷移が SSE でのみ
@@ -103,8 +104,8 @@ public final class Engine {
     public List<Event> briefingEvents() {
         List<Future<List<Event>>> fs = new ArrayList<>();
         for (aegis.core.Location loc : cfg.locations) {
-            fs.add(FETCH_POOL.submit(() -> { List<Event> l = new ArrayList<>(); try { Event ev = JmaForecast.fetchForecast(loc); if (ev != null) l.add(ev); } catch (Exception e) { System.err.println("[engine] briefing forecast failed: " + e.getMessage()); } return l; }));
-            fs.add(FETCH_POOL.submit(() -> { List<Event> l = new ArrayList<>(); try { Event ev = OpenMeteo.fetchCurrent(loc); if (ev != null) l.add(ev); } catch (Exception e) { System.err.println("[engine] briefing open-meteo failed: " + e.getMessage()); } return l; }));
+            fs.add(FETCH_POOL.submit(() -> { List<Event> l = new ArrayList<>(); try { Event ev = JmaForecast.fetchForecast(loc); if (ev != null) l.add(ev); } catch (Exception e) { Log.error("engine", "briefing forecast failed", e); } return l; }));
+            fs.add(FETCH_POOL.submit(() -> { List<Event> l = new ArrayList<>(); try { Event ev = OpenMeteo.fetchCurrent(loc); if (ev != null) l.add(ev); } catch (Exception e) { Log.error("engine", "briefing open-meteo failed", e); } return l; }));
         }
         // 📡 地震・津波・警報・台風・警報系は A2S の /v1/events から取る。A2S 未設定時は
         // セクションごと落とす（天気等の他セクションは出す）
@@ -265,11 +266,11 @@ public final class Engine {
         long qInterval = cfg.pollSecondsQuake;
         long eInterval = Math.max(1, cfg.pollSecondsEew);
         long wInterval = cfg.pollSecondsWeather;
-        System.out.println("🛡️ AEGIS-Java watch 開始: 地震/津波 " + qInterval + "秒間隔, EEW " + eInterval + "秒間隔, 気象 " + wInterval + "秒間隔, 閾値 " + minSev.label + "以上");
-        System.out.print("   監視地点: ");
-        for (int i = 0; i < cfg.locations.size(); i++) { if (i > 0) System.out.print(", "); System.out.print(cfg.locations.get(i).name()); }
-        System.out.println(" / 朝 " + cfg.morningBriefing + "・夜 " + cfg.eveningBriefing + " に自動ブリーフィング");
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> System.out.println("\n🛡️ AEGIS-Java watch を停止しました")));
+        Log.info("engine", "AEGIS-Java watch 開始: 地震/津波 " + qInterval + "秒間隔, EEW " + eInterval + "秒間隔, 気象 " + wInterval + "秒間隔, 閾値 " + minSev.label + "以上");
+        StringBuilder locNames = new StringBuilder();
+        for (int i = 0; i < cfg.locations.size(); i++) { if (i > 0) locNames.append(", "); locNames.append(cfg.locations.get(i).name()); }
+        Log.info("engine", "監視地点: " + locNames + " / 朝 " + cfg.morningBriefing + "・夜 " + cfg.eveningBriefing + " に自動ブリーフィング");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> Log.info("engine", "AEGIS-Java watch を停止しました")));
         // 📡 A2S: 地震・津波・EEW・気象警報/注意報・台風の唯一の情報源。設定で URL と
         // トークンが指定されたときだけ SSE で常時接続し、REST ポーリングと同じ process
         // 経路（重複排除込み）へ流す。未設定のときは A2S 対象の情報は出ない（仕様）が、
@@ -278,9 +279,9 @@ public final class Engine {
             A2sStream a2sStream = new A2sStream(cfg.a2sUrl, cfg.a2sToken, cfg.locations, this::processLocked);
             a2sStream.start();
             Runtime.getRuntime().addShutdownHook(new Thread(a2sStream::stop));
-            System.out.println("   A.A.S 連携: 有効 (" + cfg.a2sUrl + " が全15種別の唯一の情報源)");
+            Log.info("engine", "A.A.S 連携: 有効 (" + cfg.a2sUrl + " が全15種別の唯一の情報源)");
         } else {
-            System.out.println("   A.A.S 連携: 未設定のため全15種別は取得しません (a2s_url / a2s_token または A2S_URL / A2S_TOKEN を設定してください)");
+            Log.warn("engine", "A.A.S 連携: 未設定のため全15種別は取得しません (a2s_url / a2s_token または A2S_URL / A2S_TOKEN を設定してください)");
         }
         long lastQuake = 0;
         long lastEew = 0;
@@ -318,7 +319,7 @@ public final class Engine {
             } catch (Exception e) {
                 failures++;
                 long backoff = Math.min(300, qInterval * (1L << Math.min(failures, 4)));
-                System.err.println("[engine] loop error (" + failures + "): " + e.getMessage() + " — " + backoff + "秒後に再試行");
+                Log.error("engine", "loop error (" + failures + ") — " + backoff + "秒後に再試行", e);
                 Thread.sleep(backoff * 1000L);
             }
         }

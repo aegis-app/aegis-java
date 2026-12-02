@@ -3,6 +3,7 @@ package aegis.a2s;
 import aegis.core.Event;
 import aegis.core.Json;
 import aegis.core.Location;
+import aegis.core.Log;
 import aegis.core.Version;
 import aegis.net.Http;
 import aegis.net.ProxyEnv;
@@ -181,7 +182,7 @@ public final class A2sClient {
             try {
                 out.addAll(fetchAdvisory(baseUrl, token, kind));
             } catch (Exception e) {
-                System.err.println("[a2s] fetchAdvisory " + kind + " failed: " + e.getMessage());
+                Log.error("a2s", "fetchAdvisory " + kind + " failed", e);
             }
         }
         return out;

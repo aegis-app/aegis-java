@@ -4,6 +4,7 @@ import aegis.config.AppConfig;
 import aegis.core.Event;
 import aegis.core.Json;
 import aegis.core.Location;
+import aegis.core.Log;
 import aegis.news.NewsFeed;
 import aegis.radar.Radar;
 import aegis.weather.OpenMeteo;
@@ -120,7 +121,7 @@ public final class Dashboard {
         });
         server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
-        System.out.println("🛡️ AEGIS-Java dashboard: http://127.0.0.1:" + port + "/  (Ctrl+Cで停止)");
+        Log.info("dashboard", "AEGIS-Java dashboard: http://127.0.0.1:" + port + "/  (Ctrl+Cで停止)");
         Object lock = new Object();
         synchronized (lock) { lock.wait(); }
     }

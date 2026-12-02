@@ -3,6 +3,7 @@ package aegis.notify;
 import aegis.config.AppConfig;
 import aegis.core.Event;
 import aegis.core.Json;
+import aegis.core.Log;
 import aegis.core.Version;
 import aegis.net.ProxyEnv;
 
@@ -85,7 +86,7 @@ public final class Notifiers {
                     .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                     .build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() >= 400) System.err.println("[notify] webhook HTTP " + res.statusCode());
+            if (res.statusCode() >= 400) Log.warn("notify", "webhook HTTP " + res.statusCode());
         }
     }
 
@@ -102,7 +103,7 @@ public final class Notifiers {
                 if (!p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly();
             } catch (Exception e) {
                 // 🔔 デスクトップ通知の失敗は他の通知先に影響させない
-                System.err.println("[notify] desktop failed: " + e.getMessage());
+                Log.error("notify", "desktop failed", e);
             }
         }
     }
@@ -195,7 +196,7 @@ public final class Notifiers {
     // 🔔 通知先ごとに例外を捕捉して全先へ送る
     public static void dispatch(List<Notifier> notifiers, Event ev) {
         for (Notifier n : notifiers) {
-            try { n.send(ev); } catch (Exception e) { System.err.println("[notify] " + n.getClass().getSimpleName() + " failed: " + e.getMessage()); }
+            try { n.send(ev); } catch (Exception e) { Log.error("notify", n.getClass().getSimpleName() + " failed", e); }
         }
     }
 }

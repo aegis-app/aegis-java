@@ -3,6 +3,7 @@ package aegis.a2s;
 import aegis.core.Event;
 import aegis.core.Json;
 import aegis.core.Location;
+import aegis.core.Log;
 import aegis.core.Version;
 import aegis.net.ProxyEnv;
 
@@ -106,7 +107,7 @@ public final class A2sStream {
     private final String token;                 // 📡 Bearer トークン（設定から受け取るだけ。表示しない）
     private final List<Location> locations;     // 📝 変換に使う監視地点
     private final Consumer<List<Event>> handler; // 📝 変換済みイベントの受け渡し先
-    private final Consumer<String> log;         // 📝 ログ出力先
+    private final Consumer<String> log;         // 📝 ログ出力先（ファミリー標準形式へ整形済みの行を受け取る）
     private final ScheduledExecutorService scheduler; // 📝 再接続の予約用
     private final AtomicBoolean reconnectPending = new AtomicBoolean(); // 📝 再接続予約の多重防止
     // 🔁 重複判定の状態: key → 最後に取り込んだ updatedAt。再接続時の再生で同じ
@@ -139,6 +140,21 @@ public final class A2sStream {
         });
     }
 
+    // 📝 ファミリー標準形式（COMMON-SPEC §6）で整形してログ出力先へ渡す。
+    // 既定の出力先は標準エラー。差し替え時は整形済みの行が渡る
+    private void logInfo(String msg) {
+        log.accept(Log.formatLogLine(Log.Level.INFO, "a2s", msg));
+    }
+
+    private void logWarn(String msg) {
+        log.accept(Log.formatLogLine(Log.Level.WARN, "a2s", msg));
+    }
+
+    private void logError(String msg, Throwable err) {
+        log.accept(Log.formatLogLine(Log.Level.ERROR, "a2s",
+                err == null ? msg : msg + " ← " + Log.describeError(err)));
+    }
+
     // 🧪 重複判定（テスト対象）: key + updatedAt が未取り込みなら記録して true を返す。
     // 同じ内容の再送（再接続時の再生など）は false
     public boolean markIfNew(String key, String updatedAt) {
@@ -157,7 +173,7 @@ public final class A2sStream {
             if (replay) return List.of(); // 📌 初期同期: 状態にマージするだけ
             return A2sConvert.convertEvent(e, locations);
         } catch (Exception ex) {
-            log.accept("[a2s] イベントの取り込みに失敗しました: " + ex.getMessage());
+            logError("イベントの取り込みに失敗しました", ex);
             return List.of();
         }
     }
@@ -184,7 +200,7 @@ public final class A2sStream {
             try {
                 handler.accept(evs);
             } catch (Exception e) {
-                log.accept("[a2s] 受信処理でエラー: " + e.getMessage());
+                logError("受信処理でエラー", e);
             }
         }
         return replay;
@@ -235,11 +251,11 @@ public final class A2sStream {
                     throw new IllegalStateException("HTTP " + res.statusCode());
                 }
                 noteConnected();
-                log.accept("[a2s] A2S ストリームに接続しました (全15種別 プッシュ受信)");
+                logInfo("A2S ストリームに接続しました (全15種別 プッシュ受信)");
                 readStream(res.body());
-                if (running) log.accept("[a2s] A2S ストリームが終了しました");
+                if (running) logWarn("A2S ストリームが終了しました");
             } catch (Exception e) {
-                if (running) log.accept("[a2s] A2S ストリームから切断されました: " + e.getMessage());
+                if (running) logError("A2S ストリームから切断されました", e);
             }
             if (!running) return;
             scheduleReconnect();
@@ -270,7 +286,7 @@ public final class A2sStream {
         if (!running) return;
         if (!reconnectPending.compareAndSet(false, true)) return;
         long delay = noteFailureAndDelay();
-        log.accept("[a2s] A2S ストリームへ " + (delay / 1000) + " 秒後に再接続します");
+        logInfo("A2S ストリームへ " + (delay / 1000) + " 秒後に再接続します");
         scheduler.schedule(() -> {
             reconnectPending.set(false);
             if (running) {
