@@ -913,11 +913,23 @@ public final class A2sTest {
         contains(ev.body, "週間: 11/28 🌧 5〜15℃ / 11/29 ☁ 6〜14℃", "meteo weekly line");
         check(ev.actionGuide.contains("大きめの傘"), "meteo umbrella guide at pop 90");
         check(ev.source.equals(OpenMeteo.SOURCE_LABEL), "meteo source label");
-        // 📝 接尾辞なしキーへのフォールバック（旧フィクスチャ形式）
+        // 📝 接尾辞なしキー（無印キー）しか無い応答は明示的な失敗とする:
+        // 別モデルの値かもしれない無印キーを黙って流用せず ModelDataException を投げる
         Object plain = Json.parse("{\"current\":{\"time\":\"t\",\"temperature_2m\":20.0,\"weather_code\":0,\"wind_speed_10m\":3.0},"
             + "\"daily\":{\"time\":[\"2026-11-28\"],\"weather_code\":[0],\"temperature_2m_max\":[22.0],\"temperature_2m_min\":[10.0],"
             + "\"precipitation_probability_max\":[10],\"precipitation_sum\":[0.0]}}");
-        contains(OpenMeteo.parseCurrent(plain, TAKASAKI).body, "現在 快晴 20℃", "meteo plain keys fallback");
+        boolean plainThrew = false;
+        try { OpenMeteo.parseCurrent(plain, TAKASAKI); }
+        catch (OpenMeteo.ModelDataException e) { plainThrew = true; }
+        check(plainThrew, "meteo plain keys rejected as explicit failure");
+        boolean arrThrew = false;
+        try { OpenMeteo.arrJma(Json.obj(Json.obj(plain).get("daily")), "temperature_2m_max"); }
+        catch (OpenMeteo.ModelDataException e) { arrThrew = true; }
+        check(arrThrew, "meteo arrJma missing model key throws");
+        boolean ecmwfThrew = false;
+        try { OpenMeteo.arrEcmwf(Json.obj(Json.obj(plain).get("daily")), "precipitation_probability_max"); }
+        catch (OpenMeteo.ModelDataException e) { ecmwfThrew = true; }
+        check(ecmwfThrew, "meteo arrEcmwf missing model key throws");
         // 🧪 整形・絵文字・アイコン
         check(OpenMeteo.fmtNum(12.0).equals("12"), "fmtNum integer");
         check(OpenMeteo.fmtNum(12.5).equals("12.5"), "fmtNum decimal");
@@ -993,12 +1005,27 @@ public final class A2sTest {
         Radar.RainFrame f = Radar.parseRainFrame(data);
         check(f!= null && f.path().equals("/v2/b") && f.time() == 200, "radar latest frame");
         check(Radar.parseRainFrame(Json.parse("{}")) == null, "radar no frame null");
-        Object jma = Json.parse("[{\"basetime\":\"20261128000000\",\"validtime\":\"20261128000500\"}]");
+        Object jma = Json.parse("[{\"basetime\":\"20261128000500\",\"validtime\":\"20261128000500\"}]");
         Radar.JmaFrame jf = Radar.parseJmaFrame(jma);
-        check(jf!= null && jf.baseTime().equals("20261128000000"), "jma frame parsed");
+        check(jf!= null && jf.baseTime().equals("20261128000500"), "jma frame parsed");
         check(jf.epochSec() > 0, "jma frame epoch");
         check(Radar.jmaTileUrl(jf, 8, 10, 20).equals(
-        "https://www.jma.go.jp/bosai/jmatile/data/nowc/20261128000000/none/20261128000500/surf/hrpns/8/10/20.png"), "jma tile url");
+        "https://www.jma.go.jp/bosai/jmatile/data/nowc/20261128000500/none/20261128000500/surf/hrpns/8/10/20.png"), "jma tile url");
+        // 🧪 フレーム選択: 予報要素（basetime != validtime）や不正な時刻は採用せず、
+        // 実況要素のうち validtime が最大のものを配列順に依らず選ぶ
+        Object mixed = Json.parse("["
+            + "{\"basetime\":\"20261128000000\",\"validtime\":\"20261128010000\"},"
+            + "{\"basetime\":\"20261128001000\",\"validtime\":\"20261128001000\"},"
+            + "{\"basetime\":\"20261128000500\",\"validtime\":\"20261128000500\"},"
+            + "{\"basetime\":\"20261301000000\",\"validtime\":\"20261301000000\"},"
+            + "{\"basetime\":\"202611280015\",\"validtime\":\"202611280015\"}]");
+        Radar.JmaFrame sel = Radar.parseJmaFrame(mixed);
+        check(sel != null && sel.validTime().equals("20261128001000"), "jma frame selects max valid actual frame");
+        // 🧪 有効な実況フレームが無ければ null（無検証採用や鮮度の捏造をしない）
+        check(Radar.parseJmaFrame(Json.parse("[{\"basetime\":\"20261128000000\",\"validtime\":\"20261128000500\"}]")) == null,
+                "jma frame forecast-only null");
+        check(Radar.parseJmaFrame(Json.parse("[]")) == null, "jma frame empty null");
+        check(Radar.ageText(0, 1000).equals("観測時刻を取得できませんでした"), "radar age unknown epoch not fabricated");
         check(Radar.ageMinutes(1000, 1000 + 5 * 60) == 5, "radar age minutes");
         check(Radar.ageMinutes(2000, 1000) == 0, "radar age future clamped");
         check(Radar.ageText(1000, 1000 + 5 * 60).equals("約5分前の観測"), "radar age text");

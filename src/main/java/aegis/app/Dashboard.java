@@ -149,7 +149,7 @@ public final class Dashboard {
         StringBuilder sb = new StringBuilder();
         for (Location loc : cfg.locations) {
             WeatherTables t;
-            try { t = OpenMeteo.fetchWeatherTables(loc); } catch (Exception e) { continue; }
+            try { t = OpenMeteo.fetchWeatherTables(loc); } catch (Exception e) { Log.error("dashboard", "天気表の取得に失敗しました（地点: " + loc.name() + "）", e); continue; }
             if (t.hourly().isEmpty() && t.weekly().isEmpty() && t.pops().isEmpty()) continue;
             sb.append("<h2>☀ 天気（").append(esc(loc.name())).append("）</h2>");
             if (!t.hourly().isEmpty()) {
@@ -246,23 +246,19 @@ public final class Dashboard {
         return newsCache == null ? List.of() : newsCache;
     }
 
-    // 📡 地点ごとのレーダー（地理院タイル + RainViewer タイルを重ね、ブラウザ側で合成される）。
-    // RainViewer が取得できない場合は気象庁ナウキャストへフォールバックし、両方とも
-    // 失敗した場合は欄を無言で消さず、その旨を明示する
+    // 📡 地点ごとのレーダー（地理院タイル + レーダータイルを重ね、ブラウザ側で合成される）。
+    // 主系は気象庁降水ナウキャスト（Aegis 系共通の主副順）で、取得できない場合は
+    // 第二ソースの RainViewer へフォールバックする。両方とも失敗した場合は
+    // 欄を無言で消さず、その旨を明示する
     private static String radarHtml(AppConfig cfg) {
-        Radar.RainFrame f = radarFrameCached();
         StringBuilder sb = new StringBuilder();
         sb.append("<h2>🌧 気象レーダー</h2>");
-        if (f == null) {
-            Radar.JmaFrame jf = jmaRadarFrameCached();
-            if (jf == null) {
-                sb.append("<p>レーダーを取得できませんでした（RainViewer・気象庁降水ナウキャストの両方に失敗しました）。通信状態を確認し、時間をおいて再読み込みしてください。</p>");
-                return sb.toString();
-            }
+        Radar.JmaFrame jf = jmaRadarFrameCached();
+        if (jf != null) {
             String jmaTime = Instant.ofEpochSecond(jf.epochSec()).atZone(ZoneId.of("Asia/Tokyo"))
                     .format(DateTimeFormatter.ofPattern("M月d日 H:mm"));
             String jmaAge = Radar.ageText(jf.epochSec(), Instant.now().getEpochSecond());
-            sb.append("<p>RainViewerを取得できないため、気象庁 降水ナウキャストを表示しています。").append(esc(jmaAge)).append("</p>");
+            sb.append("<p>気象庁 降水ナウキャスト（ズーム10まで原生解像度）を表示しています。").append(esc(jmaAge)).append("</p>");
             for (Location loc : cfg.locations) {
                 sb.append("<h3>").append(esc(loc.name())).append("（").append(jmaTime).append("）</h3>");
                 sb.append(jmaRadarTilesHtml(loc.lat(), loc.lon(), jf));
@@ -270,25 +266,31 @@ public final class Dashboard {
             sb.append("<p class='attr'>レーダー: 気象庁 降水ナウキャスト / 地図: 国土地理院</p>");
             return sb.toString();
         }
+        Radar.RainFrame f = radarFrameCached();
+        if (f == null) {
+            sb.append("<p>レーダーを取得できませんでした（気象庁降水ナウキャスト・RainViewerの両方に失敗しました）。通信状態を確認し、時間をおいて再読み込みしてください。</p>");
+            return sb.toString();
+        }
         String frameTime = Instant.ofEpochSecond(f.time()).atZone(ZoneId.of("Asia/Tokyo"))
                 .format(DateTimeFormatter.ofPattern("M月d日 H:mm"));
         // 🕐 フレームの相対時刻（約N分前の観測。古い場合は注記付き）
         String frameAge = Radar.ageText(f.time(), Instant.now().getEpochSecond());
-        sb.append("<p>").append(esc(frameAge)).append("</p>");
+        sb.append("<p>気象庁 降水ナウキャストを取得できないため、RainViewerを表示しています。").append(esc(frameAge)).append("</p>");
         for (Location loc : cfg.locations) {
             sb.append("<h3>").append(esc(loc.name())).append("（").append(frameTime).append("）</h3>");
             sb.append(radarTilesHtml(loc.lat(), loc.lon(), f.path()));
         }
         // 🖥️ 解像度注記: RainViewer の雨タイルは z7 が上限で2倍拡大表示のため実効解像度が下がる
-        sb.append("<p class='attr'>注: RainViewer の雨タイルはズーム7が上限のため2倍に拡大して表示しており、実効解像度が低下します。高解像度で確認したい場合は気象庁の降水ナウキャスト（ズーム10まで原生解像度）も参照してください。</p>");
+        sb.append("<p class='attr'>注: RainViewer の雨タイルはズーム7が上限のため2倍に拡大して表示しており、実効解像度が低下します。</p>");
         sb.append("<p class='attr'>レーダー: RainViewer（気象庁データ）/ 地図: 国土地理院</p>");
         return sb.toString();
     }
 
     // 🌦️ 気象庁ナウキャストの重ね合わせ HTML（純粋関数・テスト対象）。
-    // ベース地図と同じ z8 の原生タイルを使うため拡大による解像度低下がない
+    // ベース地図と同じ z10 の原生タイルを使うため拡大による解像度低下がない
+    // （案内文の「ズーム10まで原生解像度」と一致。Python 版の JMA 節も z10）
     public static String jmaRadarTilesHtml(double lat, double lon, Radar.JmaFrame frame) {
-        int z = 8;
+        int z = 10;
         double[] frac = Radar.tileFraction(lat, lon, z);
         int cx = (int) Math.floor(frac[0]);
         int cy = (int) Math.floor(frac[1]);
