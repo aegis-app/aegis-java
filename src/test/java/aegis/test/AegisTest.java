@@ -392,7 +392,8 @@ public final class AegisTest {
         contains(tiles, "marker", "radar tiles marker");
         var frame = new aegis.radar.Radar.JmaFrame("20261128000000", "20261128000500", 0);
         String jmaTiles = Dashboard.jmaRadarTilesHtml(36.3219, 139.0023, frame);
-        contains(jmaTiles, "nowc/20261128000000/none/20261128000500/surf/hrpns/8/", "jma radar tiles url");
+        contains(jmaTiles, "nowc/20261128000000/none/20261128000500/surf/hrpns/10/", "jma radar tiles url");
+        contains(jmaTiles, "cyberjapandata.gsi.go.jp/xyz/std/10/", "jma radar base tiles z10");
         check(Dashboard.radarFrameUnchanged(100, 100), "radar frame unchanged");
         check(!Dashboard.radarFrameUnchanged(100, 101), "radar frame changed");
         check(!Dashboard.radarFrameUnchanged(0, 100), "radar frame no cache");

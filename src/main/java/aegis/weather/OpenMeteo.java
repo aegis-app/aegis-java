@@ -3,6 +3,7 @@ package aegis.weather;
 import aegis.core.Event;
 import aegis.core.Json;
 import aegis.core.Location;
+import aegis.core.Log;
 import aegis.core.Severity;
 import aegis.net.Http;
 
@@ -30,17 +31,35 @@ public final class OpenMeteo {
     // 📝 UI 併記用の出典モデル表記
     public static final String SOURCE_LABEL = "Open-Meteo（気温・天気: 気象庁モデル MSM/GSM、降水確率: ECMWF IFS）";
 
+    // 🚨 指定モデルのキーが応答に無いことを表す明示的な失敗。
+    // 無印キー（別モデルの値かもしれない）への黙示フォールバックで
+    // 値を捏造せず、呼び出し側へエラーとして表面化させる
+    public static final class ModelDataException extends RuntimeException {
+        public ModelDataException(String key) {
+            super("Open-Meteo 応答にモデル別キー '" + key + "' がありません");
+        }
+    }
+
     // ⌨️ 複合指定時の接尾辞付きキーから配列を読む。JMA 系変数は _jma_seamless、
     // 降水確率は _ecmwf_ifs025（JMA 側の同名キーは全て null のため読まない）。
-    // 接尾辞付きキーが無い応答（旧フィクスチャ等）では接尾辞なしキーにフォールバックする
+    // 接尾辞付きキーが無い応答は明示的な失敗とする: 家族標準ログに記録し、
+    // ModelDataException を投げる（Python 版と同じく無印キーへのフォール
+    // バックは禁止。別モデルの値を黙って流用しない）
     public static List<Object> arrJma(Map<String, Object> m, String base) {
-        Object v = m.get(base + "_jma_seamless");
-        return Json.arr(v != null ? v : m.get(base));
+        return modelArr(m, base + "_jma_seamless");
     }
 
     public static List<Object> arrEcmwf(Map<String, Object> m, String base) {
-        Object v = m.get(base + "_ecmwf_ifs025");
-        return Json.arr(v != null ? v : m.get(base));
+        return modelArr(m, base + "_ecmwf_ifs025");
+    }
+
+    private static List<Object> modelArr(Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        if (v == null) {
+            Log.error("open-meteo", "モデル別キー '" + key + "' が応答にありません（無印キーへのフォールバックはしません）");
+            throw new ModelDataException(key);
+        }
+        return Json.arr(v);
     }
 
     // 🔢 数値の整形（12.0 → "12"、それ以外はそのまま）。欠測の表記は呼び出し側で決める
