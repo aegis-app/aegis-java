@@ -153,7 +153,9 @@
   再実装した。
 - **実ネットワーク検証は未実施**: この VM から実 A2S・気象庁等への直接
   接続は制約があり、ライブ取得の確認はできていない（旧実装もこの VM
-  では未検証だった）。単体テスト 352 件と jar のスモーク確認
+  では未検証だった）。単体テスト 547 件（AegisTest 151 +
+  A2sTest 396、2026-12-03 に `./run.sh unittest` で実測し全件
+  合格。判断記録 15 参照）と jar のスモーク確認
   （`version` / `history`）で代替した。実環境での確認は利用者側の
   ビルド・実行時に行う。
 
@@ -185,3 +187,25 @@
 12. **Coverage expansion to 18 kinds + LPGM/tsunami-observation extensions (2026-12-02)**: Added `quake-advisory` (category label + keyword, 警戒=CRITICAL/red, 注意・北海道・三陸=HIGH/orange), `weather-info` (category/areas/office/headline/text), and `power-outage` (utility/pref/status, municipality + district householdsLabels, total label, reportedAt labelled 発表時刻, transition, sourceUrl) via the existing AdvisoryParser generic model and AdvisoryLabels canon. REST polling includes the three new kinds (limits 20/20/100); the recorded river/dam SSE-only exception is unchanged. Extensions pass through A2sConvert into the dedicated parsers: EEW `lgForecast` + per-area `lgFrom/lgTo` are displayed as plain LPGM classes 1–4 (explicitly not the shindo scale), quake `lg` is displayed as observed LPGM (max/areas/stations), and tsunami `observations` are displayed (station, offshore marker, height label, observed time; cap 6 + ほかN地点). No hub field in this expansion is silently dropped: every field above is rendered, with two explicit representation choices — for `power-outage`, the identifier fields `utilityId`/`prefCode` are represented by their hub-provided display counterparts `utilityName`/`prefName`, and the numeric `households`/`lessThan` values are represented by the hub-provided `householdsLabel` display strings (the labels are the hub's canonical rendering of exactly those numbers, including the 「未満」 case); `transition` values are mapped to Japanese labels (unknown values pass through raw). For quake `lg`, `category` is rendered as 「カテゴリN」 alongside max/areas/stations. Product differences: none newly introduced by this expansion — there is nothing in the three new kinds or the three extension fields that this text-notification client cannot display, so no display exception is recorded. Family log standard: this branch was cut before the log standard landed in main (PR #9) and was rebased onto it; this change adds no new logging of its own, and the diagnostics it touches in A2sStream/Engine go through the family-standard `aegis.core.Log` like the rest of the client.
 13. **Telecom-outage expansion to 19 kinds (2026-12-02)**: Added `telecom-outage` （通信障害情報， hub DESIGN record 28) via the existing AdvisoryParser generic model and AdvisoryLabels canon, following the same pattern as the coverage expansion (record 12). The hub event is active-set like `power-outage` with the carrier as scope: `carrier`/`carrierName`, `status` (`degraded` / `down` / `recovered`, where `recovered` is delivery-only), `areas` (docomo rows carry a per-prefecture `status`; rakuten/softbank rows carry none), `startedAt`, `endedAt`, `detail` (≤300 chars), `reportedAt`, `time`, and `sourceUrl` are all rendered — carrier name in the title and a 事業者 meta item, status always as a Japanese label （利用しづらい / 利用不可 / 復旧； unknown values pass through raw, never silently mapped), docomo per-area status alongside each area name (cap 10 + ほかN件， the same remainder convention as evacuation districts), detail as 概要， and the three times under meaning-exact labels （発生時刻 = startedAt, 復旧時刻 = endedAt, 掲載時刻 = reportedAt, the hub's representative `time` as occurredAt). Severity/colour: down = HIGH/#d32f2f, degraded = MEDIUM/#ef6c00, recovered = MEDIUM/#43a047 (the power-outage recovered colour). REST polling includes the new kind (limit 100, like power-outage); the recorded river/dam SSE-only exception is unchanged. No hub field is silently dropped, with one explicit representation choice — the identifier field `carrier` is represented by its hub-provided display counterpart `carrierName` (the same choice record 12 made for power-outage's `utilityId`/`prefCode`). Product differences: none newly introduced by this expansion — there is nothing in this kind that this text-notification client cannot display, so **no display exception is recorded** (the no-exception statement of record 12 remains true). Family log standard: this change adds no new logging of its own; the count strings it touches in A2sStream/Engine already go through the family-standard `aegis.core.Log`.
 14. **Review-findings fixes: validated JMA nowcast frame selection, JMA-primary radar, strict Open-Meteo model keys (2026-12-02)**: From the family-wide map-migration/review report (§2.6). (a) `Radar.parseJmaFrame` no longer adopts the first `targetTimes_N1.json` element unvalidated: it selects, among elements with `basetime == validtime`, the maximum 14-digit `validtime`, strictly parsed as a real UTC datetime (the Python client's `parse_jma_nowcast_latest` semantics). When no valid frame exists it returns null and logs the failure via the family logger (`[radar]`); `Radar.ageText` with an invalid epoch now returns 「観測時刻を取得できませんでした」 instead of fabricating 「約0分前の観測」. (b) Radar primary/secondary is unified to the family order — JMA nowcast PRIMARY, RainViewer SECONDARY: the dashboard attempts and shows the JMA section first and falls back to RainViewer only when JMA is unavailable (previously RainViewer was primary and JMA showed only on its failure). The JMA section zoom is aligned from z8 to z10, matching the dashboard guidance text (「ズーム10まで原生解像度」) and the Python client's JMA section (z10; its RainViewer section remains z8 here as the base grid with z7 rain tiles). (c) `OpenMeteo.arrJma`/`arrEcmwf` no longer fall back to unmarked (model-less) response keys — a substitution the Python implementation explicitly forbids, since unmarked values may come from another model. A missing suffixed key is now an explicit failure: logged via the family logger (`[open-meteo]`) and surfaced to the caller as `OpenMeteo.ModelDataException`; the dashboard's weather-table path also logs the failure (`[dashboard]`) instead of silently dropping the section. Verified non-issues in the same review pass: the NHK RSS host is already the family standard `www3.nhk.or.jp`, and this repo has no prefecture forecast-office fetch table to align (locations carry user-configured JMA codes; `EewParser`'s table is a code→name table, not a fetch table, and was left unchanged).
+15. **総仕上げ監査: 未表示種別・前提・テスト件数の是正（2026-12-03）**:
+    (a) ハブ（A.A.S）の種別は 26 種別に増えているが、本クライアントが
+    扱うのは従来の 19 種別のままである（`A2sConvert.EVENT_KINDS`）。
+    未対応の 7 種別（tide / lightning / marine-warning /
+    marine-forecast / forecast / outlook / fdma-report）は検証と
+    SSE フィルタの対象に含まれないため、ハブから配信されても記録も
+    件数も残さずに落ち、表示されない。判断記録 12・13 の「無言破棄
+    なし」は、対象とした種別とフィールドの範囲での記述であり、
+    ハブの全種別を指すものではない。7 種別の表示可否は未決定
+    （表示するかどうかは別途判断する）。
+    (b) 前提の訂正: 判断記録 10 にある「川の防災情報の取り込みは
+    本番で無効化されており実イベントは無い」は失効した。ハブは
+    2026-12-03 に河川取り込みを再開し（ハブ v0.13.0）、ダムも
+    含めて実イベントが流れる状態にある。残る確認事項は、本
+    クライアントで実イベントの表示を確認することである。
+    (c) テスト件数の是正: 判断記録 4 の 352 件（AegisTest 142 +
+    A2sTest 210）と README の 547 件が食い違っていた。
+    2026-12-03 に `./run.sh unittest` を実際に実行し、AegisTest
+    151 件 + A2sTest 396 件 = 547 件・全件合格を確認した。
+    README の 547 件が現在の正であり、352 件は判断記録 4 の
+    時点の旧数である（その後の種別拡張で A2sTest が増えた）。
+    「未再現・未検証」の節の現行値としての記述は 547 件へ是正した。
