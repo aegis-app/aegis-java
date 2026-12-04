@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 // ========================================
-// 📋 AdvisoryParser — 警報系14種別の汎用変換
+// 📋 AdvisoryParser — 警報系15種別の汎用変換
 // ========================================
 // 📌 Aegis 系全体統一・段階 4: 従来このクライアントが検証で落として
 // いた10種別 (flood / sediment / tornado / record-rain / linear-rain /
@@ -27,11 +27,12 @@ import java.util.Map;
 public final class AdvisoryParser {
     private AdvisoryParser() {}
 
-    // 📋 対応する14種別 (ハブの種別文字列)
+    // 📋 対応する15種別 (ハブの種別文字列)
     public static final List<String> ADVISORY_KINDS = List.of(
             "flood", "sediment", "tornado", "record-rain", "linear-rain",
             "volcano", "river", "dam", "heat", "evacuation",
-            "quake-advisory", "weather-info", "power-outage", "telecom-outage");
+            "quake-advisory", "weather-info", "power-outage", "telecom-outage",
+            "road-closure");
 
     public static boolean isAdvisoryKind(String kind) {
         return ADVISORY_KINDS.contains(kind);
@@ -57,6 +58,7 @@ public final class AdvisoryParser {
             case "weather-info" -> weatherInfo(e);
             case "power-outage" -> powerOutage(e);
             case "telecom-outage" -> telecomOutage(e);
+            case "road-closure" -> roadClosure(e);
             default -> null;
         };
     }
@@ -573,6 +575,61 @@ public final class AdvisoryParser {
                         labelled("発生時刻", startedAt),
                         labelled("復旧時刻", endedAt),
                         labelled("掲載時刻", reportedAt)),
+                lines, time);
+    }
+
+    // ----------------------------------------
+    // 🛣️ 道路規制情報 (road-closure)
+    // ----------------------------------------
+    // 📌 有効集合型 (停電・通信障害と同じ)。ハブは現在有効な通行止めの
+    // 全リストを保持し、リストから消えた規制を status="lifted" で
+    // 1回だけ配信する (最後に有効だった内容のまま)。接続時の
+    // スナップショット再生からはハブ側で除外されるため、河川・ダムと
+    // 同じく REST ポーリング対象外で SSE でのみ受ける
+    // (A2sClient のコメント・DESIGN 判断記録 16 参照)
+    // 🕐 時刻は意味を取り違えないラベルで出す: 規制開始 (startedAt) /
+    // 解除予定 (liftPlannedAt) / 発表 (announcedAt。RSS 由来のみ)。
+    // 代表時刻はハブの time (= startedAt ?? announcedAt ?? 取得時刻)
+    private static Event roadClosure(Map<String, Object> e) {
+        boolean lifted = "lifted".equals(Json.str(e.get("status")));
+        String title = Json.str(e.get("title"));
+        if (title.isEmpty()) {
+            title = (Json.str(e.get("roadName")) + " " + Json.str(e.get("section")) + " 通行止").trim();
+        }
+        if (lifted) title += "（解除）";
+        // 📍 路線表記 (路線番号がある場合のみ併記する)
+        String routeCode = Json.str(e.get("routeCode"));
+        String roadName = Json.str(e.get("roadName"));
+        String road = routeCode.isEmpty() ? roadName : roadName + "（" + routeCode + "）";
+        // 📝 原因は分類ラベルと出典の原文の両方を出す (分類は原文からの
+        // 導出のため、原文だけ・分類だけにしない)
+        String categoryLabel = AdvisoryLabels.roadClosureCategoryLabel(Json.str(e.get("category")));
+        String causeText = Json.str(e.get("causeText"));
+        String cause = causeText.isEmpty() ? categoryLabel
+                : categoryLabel.isEmpty() || categoryLabel.equals(causeText) ? causeText
+                : categoryLabel + "（" + causeText + "）";
+        String lengthKm = AdvisoryLabels.num(e.get("lengthKm"));
+        List<String> lines = new ArrayList<>();
+        if (Json.bool(e.get("winter"))) lines.add("冬期通行規制（冬期通行止め）です。");
+        String note = Json.str(e.get("note"));
+        if (!note.isEmpty()) lines.add("備考: " + note);
+        String url = Json.str(e.get("sourceUrl"));
+        if (!url.isEmpty()) lines.add("出典: " + url);
+        String time = Json.str(e.get("time"));
+        return build(e, "road-closure", title, lifted ? Severity.MEDIUM : Severity.HIGH,
+                lifted ? AdvisoryLabels.ROAD_CLOSURE_LIFTED_COLOR : AdvisoryLabels.ROAD_CLOSURE_COLOR,
+                meta(labelled("都道府県", Json.str(e.get("prefecture"))),
+                        labelled("路線", road),
+                        labelled("方向", Json.str(e.get("direction"))),
+                        labelled("区間", Json.str(e.get("section"))),
+                        labelled("原因", cause),
+                        labelled("状態", lifted ? "解除" : "通行止め"),
+                        labelled("道路種別", AdvisoryLabels.roadClosureClassLabel(Json.str(e.get("roadClass")))),
+                        labelled("管理者", Json.str(e.get("administrator"))),
+                        labelled("規制開始時刻", Json.str(e.get("startedAt"))),
+                        labelled("解除予定時刻", Json.str(e.get("liftPlannedAt"))),
+                        labelled("発表時刻", Json.str(e.get("announcedAt"))),
+                        lengthKm == null ? null : "規制延長: " + lengthKm + "km"),
                 lines, time);
     }
 }

@@ -507,6 +507,31 @@ public final class A2sTest {
 "reportedAt":null,"time":"2026-11-28T08:30:00+09:00","sourceUrl":"https://www.docomo.ne.jp/info/status/"}
 """;
 
+    // 🛣️ 道路規制情報 (MLIT 一覧由来。aegis-lib-road-closure の実キャプチャ
+    // 期待値 (2026-12-03 取得) にハブの封筒を付けた形)
+    private static final String ROAD_CLOSURE_JSON = """
+{"key":"road-closure:国土交通省:国道16号:町田市相原町７２２番地先～町田市相原町７２０番地先間","kind":"road-closure","source":"mlit-road","sources":["mlit-road"],
+"provider":"mlit","administrator":"国土交通省","roadName":"国道16号","routeCode":null,"direction":null,
+"section":"町田市相原町７２２番地先～町田市相原町７２０番地先間","sectionStart":"町田市相原町７２２番地先","sectionEnd":"町田市相原町７２０番地先間",
+"category":"planned-work","causeText":"水道工事","status":"active",
+"startedAt":"2026-11-16T00:00:00+09:00","liftPlannedAt":"2027-01-25T00:00:00+09:00","announcedAt":null,
+"prefecture":"東京都","roadClass":"national","winter":false,"lengthKm":0.04,"note":"2026/12/03 09:00～18:00",
+"title":"国道16号 町田市相原町７２２番地先～町田市相原町７２０番地先間 通行止（水道工事）","time":"2026-11-16T00:00:00+09:00",
+"sourceUrl":"https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/pcTukokiseiList_83_1.html"}
+""";
+
+    // 🛣️ 道路規制情報 (NEXCO東日本 RSS 由来。同上)
+    private static final String ROAD_CLOSURE_NEXCO_JSON = """
+{"key":"road-closure:NEXCO東日本:道央自動車道:長万部IC～豊浦IC","kind":"road-closure","source":"mlit-road","sources":["mlit-road"],
+"provider":"nexco-east-rss","administrator":"NEXCO東日本","roadName":"道央自動車道","routeCode":"E5","direction":"両方向",
+"section":"長万部IC～豊浦IC","sectionStart":"長万部IC","sectionEnd":"豊浦IC",
+"category":"emergency-work","causeText":"緊急","status":"active",
+"startedAt":null,"liftPlannedAt":null,"announcedAt":"2026-12-02T17:28:44+09:00",
+"prefecture":null,"roadClass":"expressway","winter":false,"lengthKm":null,"note":null,
+"title":"【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ","time":"2026-12-02T17:28:44+09:00",
+"sourceUrl":"https://www.e-nexco.co.jp/pressroom/press_release/"}
+""";
+
     private static final String TELECOM_RECOVERED_JSON = """
 {"key":"telecom-outage:rakuten:12345","kind":"telecom-outage","source":"telecom-outage","sources":["telecom-outage"],
 "carrier":"rakuten","carrierName":"楽天モバイル","status":"recovered",
@@ -685,6 +710,52 @@ public final class A2sTest {
         // telecom-outage 未知の状態値は素通し (transition と同じ流儀)
         String toUnknown = TELECOM_OUTAGE_JSON.replace("\"status\":\"degraded\",\n\"areas\"", "\"status\":\"partial\",\n\"areas\"");
         contains(A2sConvert.convertEvent(obj(toUnknown), LOCS).get(0).body, "状態: partial", "telecom-outage unknown status passes through");
+        // road-closure (MLIT 由来: 都道府県・区間・原因・規制期間あり)
+        Event rcev = A2sConvert.convertEvent(obj(ROAD_CLOSURE_JSON), LOCS).get(0);
+        check(rcev.kind.equals("road-closure"), "road-closure internal kind");
+        check(rcev.title.equals("国道16号 町田市相原町７２２番地先～町田市相原町７２０番地先間 通行止（水道工事）"), "road-closure title from hub");
+        check(rcev.severity == Severity.HIGH && rcev.colorHex.equals("#e64a19"), "road-closure active severity/color");
+        contains(rcev.body, "都道府県: 東京都", "road-closure prefecture");
+        contains(rcev.body, "路線: 国道16号", "road-closure road name");
+        contains(rcev.body, "区間: 町田市相原町７２２番地先～町田市相原町７２０番地先間", "road-closure section");
+        contains(rcev.body, "原因: 工事・作業（水道工事）", "road-closure cause category label + source text");
+        contains(rcev.body, "状態: 通行止め", "road-closure active status label");
+        notContains(rcev.body, "planned-work", "road-closure never renders raw category");
+        contains(rcev.body, "道路種別: 国道", "road-closure road class label");
+        contains(rcev.body, "管理者: 国土交通省", "road-closure administrator");
+        contains(rcev.body, "規制開始時刻: 2026-11-16T00:00:00+09:00", "road-closure startedAt labelled 規制開始時刻");
+        contains(rcev.body, "解除予定時刻: 2027-01-25T00:00:00+09:00", "road-closure liftPlannedAt labelled 解除予定時刻");
+        notContains(rcev.body, "発表時刻", "road-closure MLIT has no announcedAt");
+        notContains(rcev.body, "方向", "road-closure MLIT has no direction");
+        contains(rcev.body, "規制延長: 0.04km", "road-closure length");
+        contains(rcev.body, "備考: 2026/12/03 09:00～18:00", "road-closure note");
+        contains(rcev.body, "出典: https://www.road-info-prvs.mlit.go.jp/roadinfo/pc/pcTukokiseiList_83_1.html", "road-closure source url");
+        check(rcev.source.equals("A.A.S（国土交通省 道路情報提供システム・NEXCO東日本）"), "road-closure source");
+        check(rcev.eventId.equals("a2s-road-closure:国土交通省:国道16号:町田市相原町７２２番地先～町田市相原町７２０番地先間"), "road-closure eventId from key");
+        check(rcev.occurredAt.equals("2026-11-16T00:00:00+09:00"), "road-closure occurredAt is hub time");
+        // road-closure (NEXCO RSS 由来: 路線番号・方向・発表時刻あり、都道府県なし)
+        Event rnev = A2sConvert.convertEvent(obj(ROAD_CLOSURE_NEXCO_JSON), LOCS).get(0);
+        check(rnev.title.equals("【E5】道央自動車道 長万部IC⇔豊浦IC（両方向）緊急夜間通行止めのお知らせ"), "road-closure nexco title");
+        contains(rnev.body, "路線: 道央自動車道（E5）", "road-closure route code alongside road name");
+        contains(rnev.body, "方向: 両方向", "road-closure direction");
+        contains(rnev.body, "原因: 緊急工事（緊急）", "road-closure nexco cause");
+        contains(rnev.body, "道路種別: 高速道路", "road-closure expressway class label");
+        contains(rnev.body, "発表時刻: 2026-12-02T17:28:44+09:00", "road-closure announcedAt labelled 発表時刻");
+        notContains(rnev.body, "都道府県", "road-closure nexco has no prefecture");
+        notContains(rnev.body, "規制開始時刻", "road-closure nexco has no startedAt");
+        notContains(rnev.body, "規制延長", "road-closure nexco has no length");
+        // road-closure 解除 (status=lifted は最後に有効だった内容のまま届く)
+        String rcLifted = ROAD_CLOSURE_JSON.replace("\"status\":\"active\"", "\"status\":\"lifted\"");
+        Event rlev = A2sConvert.convertEvent(obj(rcLifted), LOCS).get(0);
+        check(rlev.title.endsWith("（解除）"), "road-closure lifted title marked 解除");
+        check(rlev.severity == Severity.MEDIUM && rlev.colorHex.equals("#43a047"), "road-closure lifted severity/color");
+        contains(rlev.body, "状態: 解除", "road-closure lifted status label");
+        // road-closure 冬期通行止めはその旨を出す
+        String rcWinter = ROAD_CLOSURE_JSON.replace("\"winter\":false", "\"winter\":true");
+        contains(A2sConvert.convertEvent(obj(rcWinter), LOCS).get(0).body, "冬期通行規制（冬期通行止め）です。", "road-closure winter flag rendered");
+        // road-closure 未知の原因分類は素通し (他の語彙と同じ流儀)
+        String rcUnknown = ROAD_CLOSURE_JSON.replace("\"category\":\"planned-work\"", "\"category\":\"mystery\"");
+        contains(A2sConvert.convertEvent(obj(rcUnknown), LOCS).get(0).body, "原因: mystery（水道工事）", "road-closure unknown category passes through");
         // telecom-outage エリアは10件で打ち切り「ほかN件」
         StringBuilder areas = new StringBuilder();
         for (int i = 1; i <= 12; i++) {
@@ -712,7 +783,10 @@ public final class A2sTest {
         contains(tobs.body, "沖合GPS（沖合） 0.3m", "tsunami observation offshore");
 
         // 🏷️ ラベル・色表の正典チェック
-        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 19, "kind labels cover all 19");
+        check(aegis.parse.AdvisoryLabels.KIND_LABELS.size() == 20, "kind labels cover all 20");
+        check(aegis.parse.AdvisoryLabels.kindLabel("road-closure").equals("道路規制情報"), "road-closure kind label");
+        check(aegis.parse.AdvisoryLabels.roadClosureCategoryLabel("weather-disaster").equals("気象・災害"), "road-closure category label");
+        check(aegis.parse.AdvisoryLabels.roadClosureClassLabel("prefectural").equals("都道府県道"), "road-closure class label");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 5).equals("#212121"), "evac color L5 black");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", 3).equals("#d32f2f"), "evac color L3 red");
         check(aegis.parse.AdvisoryLabels.evacuationColor("issued", null).equals("#ef6c00"), "evac color no-level orange");
@@ -722,11 +796,12 @@ public final class A2sTest {
         check(A2sClient.ADVISORY_FETCH_LIMITS.size() == 12
                 && A2sClient.ADVISORY_FETCH_LIMITS.containsKey("telecom-outage")
                 && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("river")
-                && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("dam"), "river/dam excluded from REST polling (SSE only)");
+                && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("dam")
+                && !A2sClient.ADVISORY_FETCH_LIMITS.containsKey("road-closure"), "river/dam/road-closure excluded from REST polling (SSE only)");
     }
 
     // ----------------------------------------
-    // 🚫 無言破棄の禁止: 全19種別を1件ずつ流してどれも落ちないこと
+    // 🚫 無言破棄の禁止: 全20種別を1件ずつ流してどれも落ちないこと
     // ----------------------------------------
     private static void testNoSilentDiscard() {
         List<String> fixtures = List.of(QUAKE_JSON, EEW_JSON, TSUNAMI_JSON,
@@ -734,9 +809,10 @@ public final class A2sTest {
                 "{\"key\":\"typhoon:15\",\"kind\":\"typhoon\",\"time\":\"2026/11/28 09:00\",\"lines\":[\"台風第15号\"]}",
                 FLOOD_JSON, SEDIMENT_JSON, TORNADO_JSON, RECORD_RAIN_JSON, LINEAR_RAIN_JSON,
                 VOLCANO_JSON, RIVER_JSON, DAM_JSON, HEAT_JSON, EVACUATION_JSON,
-                QUAKE_ADVISORY_JSON, WEATHER_INFO_JSON, POWER_OUTAGE_JSON, TELECOM_OUTAGE_JSON);
-        check(fixtures.size() == 19, "no-discard fixtures cover 19 kinds");
-        check(A2sConvert.EVENT_KINDS.size() == 19, "EVENT_KINDS has 19 entries");
+                QUAKE_ADVISORY_JSON, WEATHER_INFO_JSON, POWER_OUTAGE_JSON, TELECOM_OUTAGE_JSON,
+                ROAD_CLOSURE_JSON);
+        check(fixtures.size() == 20, "no-discard fixtures cover 20 kinds");
+        check(A2sConvert.EVENT_KINDS.size() == 20, "EVENT_KINDS has 20 entries");
         for (String json : fixtures) {
             Map<String, Object> e = obj(json);
             String kind = String.valueOf(e.get("kind"));
@@ -748,6 +824,10 @@ public final class A2sTest {
         check(!stream.handleFrame(new A2sStream.SseParser.Frame("flood", FLOOD_JSON), false), "stream accepts flood frame");
         A2sStream stream2 = new A2sStream("http://127.0.0.1:1", "token", LOCS, evs -> {});
         check(stream2.handleEventJson(Json.parse(FLOOD_JSON), false).size() == 1, "stream converts flood event");
+        A2sStream stream3 = new A2sStream("http://127.0.0.1:1", "token", LOCS, evs -> {});
+        check(!stream3.handleFrame(new A2sStream.SseParser.Frame("road-closure", ROAD_CLOSURE_JSON), false), "stream accepts road-closure frame");
+        A2sStream stream4 = new A2sStream("http://127.0.0.1:1", "token", LOCS, evs -> {});
+        check(stream4.handleEventJson(Json.parse(ROAD_CLOSURE_JSON), false).size() == 1, "stream converts road-closure event");
         // 🏞️ 河川・ダムの空集合・欠測でもエラーにしない (川の防災情報は
         // 本番で取り込み無効のため、空・欠落が通常状態)
         String riverMissing = RIVER_JSON.replace("\"value\":3.2", "\"value\":null");

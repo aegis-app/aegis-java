@@ -179,7 +179,7 @@ public final class A2sStream {
     }
 
     // 🧪 SSE フレームの処理（テスト対象）: ready で再生終了を記録し、ハブの
-    // 全19種別のフレームを取り込む (段階 4 で警報系10種別を追加。種別を
+    // 全20種別のフレームを取り込む (段階 4 で警報系10種別を追加。種別を
     // ここで落とすことはない)。戻り値はこのフレーム時点での再生中フラグ
     // （ready を処理したフレームでは false）
     public boolean handleFrame(SseParser.Frame frame, boolean replay) {
@@ -251,7 +251,7 @@ public final class A2sStream {
                     throw new IllegalStateException("HTTP " + res.statusCode());
                 }
                 noteConnected();
-                logInfo("A2S ストリームに接続しました (全19種別 プッシュ受信)");
+                logInfo("A2S ストリームに接続しました (全20種別 プッシュ受信)");
                 readStream(res.body());
                 if (running) logWarn("A2S ストリームが終了しました");
             } catch (Exception e) {

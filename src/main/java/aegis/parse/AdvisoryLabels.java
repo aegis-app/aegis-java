@@ -5,7 +5,7 @@ import aegis.core.Json;
 import java.util.Map;
 
 // ========================================
-// 🏷️ AdvisoryLabels — 警報系14種別のラベル・色表
+// 🏷️ AdvisoryLabels — 警報系15種別のラベル・色表
 // ========================================
 // 📝 文言と色の正は Aegis Bot の embed 正典 (aegis-bot src/embeds/<kind>.ts)。
 // Aegis 系全体統一・段階 4 で、従来このクライアントが落としていた
@@ -19,7 +19,7 @@ public final class AdvisoryLabels {
     private AdvisoryLabels() {}
 
     // ----------------------------------------
-    // 🏷️ 種別名 (ハブの19種別すべて)
+    // 🏷️ 種別名 (ハブの20種別すべて)
     // ----------------------------------------
     public static final Map<String, String> KIND_LABELS = Map.ofEntries(
             Map.entry("quake", "地震情報"),
@@ -40,7 +40,8 @@ public final class AdvisoryLabels {
             Map.entry("quake-advisory", "地震関連臨時・解説情報"),
             Map.entry("weather-info", "気象情報"),
             Map.entry("power-outage", "停電情報"),
-            Map.entry("telecom-outage", "通信障害情報"));
+            Map.entry("telecom-outage", "通信障害情報"),
+            Map.entry("road-closure", "道路規制情報"));
 
     // 🏷️ 種別名。表に無い種別はハブの種別文字列そのままを返す
     public static String kindLabel(String kind) {
@@ -60,6 +61,35 @@ public final class AdvisoryLabels {
     public static final String TELECOM_OUTAGE_DOWN_COLOR = "#d32f2f";
     public static final String TELECOM_OUTAGE_DEGRADED_COLOR = "#ef6c00";
     public static final String TELECOM_OUTAGE_RECOVERED_COLOR = "#43a047";
+    // 🛣️ 道路規制情報の色 (通行止め中は停電情報と同じ橙赤、解除は
+    // 停電・通信障害の復旧と同じ緑)
+    public static final String ROAD_CLOSURE_COLOR = "#e64a19";
+    public static final String ROAD_CLOSURE_LIFTED_COLOR = "#43a047";
+
+    // road-closure cause category labels (hub vocabulary -> Japanese; unknown values
+    // pass through raw, the same rule as the other status vocabularies)
+    public static String roadClosureCategoryLabel(String category) {
+        return switch (category == null ? "" : category) {
+            case "accident" -> "事故";
+            case "debris" -> "落下物";
+            case "vehicle" -> "故障車";
+            case "emergency-work" -> "緊急工事";
+            case "weather-disaster" -> "気象・災害";
+            case "planned-work" -> "工事・作業";
+            case "other" -> "その他";
+            default -> category == null ? "" : category;
+        };
+    }
+
+    // road-closure road class labels (hub vocabulary -> Japanese; unknown values pass through raw)
+    public static String roadClosureClassLabel(String roadClass) {
+        return switch (roadClass == null ? "" : roadClass) {
+            case "expressway" -> "高速道路";
+            case "national" -> "国道";
+            case "prefectural" -> "都道府県道";
+            default -> roadClass == null ? "" : roadClass;
+        };
+    }
 
     // telecom-outage status labels (hub vocabulary -> Japanese; unknown values pass through raw).
     // Used both for the event status and for docomo's per-prefecture area status.
