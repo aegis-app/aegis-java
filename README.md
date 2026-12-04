@@ -13,10 +13,15 @@ AEGIS (Java) is a disaster-information client in the Aegis family. It
 receives earthquake, EEW (Earthquake Early Warning), tsunami, weather
 warning, and typhoon information — plus flood, sediment, tornado,
 record-rain, linear-rain, volcano, river, dam, heat, and evacuation
-(all 20 event kinds) — from **A.A.S (A2S)** — the family's
+information — plus quake-advisory (earthquake-related temporary /
+commentary information), weather information, power-outage,
+telecom-outage, and road-closure information (all 20 event kinds) —
+from **A.A.S (A2S)** — the family's
 alert hub — and delivers briefings and notifications. Weather forecasts
 (JMA / Open-Meteo), NHK news, and rain radar are fetched directly, as
-before.
+before. Note: road-closure, the 20th kind, is not included in the
+current v1.0.0 release and will be supported in the next release, so
+v1.0.0 handles 19 kinds.
 
 ## Features
 
@@ -52,8 +57,10 @@ before.
 - The token is read **only** from `config.json` (`a2s_url` /
   `a2s_token`) or the `A2S_URL` / `A2S_TOKEN` environment variables
   (environment wins). No token is ever written in source code.
-- Without A2S configured, information for the 20 A2S event kinds is
-  not available (weather, news, and radar still work).
+- Without A2S configured, information for the A2S event kinds (20
+  kinds in total; 19 in the current v1.0.0 release, with road-closure
+  to follow in the next release) is not available (weather, news, and
+  radar still work).
 
 ## Quick start
 

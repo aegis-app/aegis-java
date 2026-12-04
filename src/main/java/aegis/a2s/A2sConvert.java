@@ -460,7 +460,7 @@ public final class A2sConvert {
                 case "heat" -> "A.A.S（環境省 熱中症予防情報サイト）";
                 // 🏃 避難情報は公式/非公式で出典名を変える (Bot の規則:
                 // 公式は都道府県ポータル名、非公式は媒体名そのもの)
-                case "quake-advisory" -> "A.A.S（気象庁 地震関連臨時・解説情報）";
+                case "quake-advisory" -> "A.A.S（気象庁 地震関連の臨時・解説情報）";
                 case "weather-info" -> "A.A.S（気象庁 気象情報）";
                 case "power-outage" -> "A.A.S（電力会社 停電情報）";
                 case "telecom-outage" -> "A.A.S（通信事業者 通信障害情報）";
