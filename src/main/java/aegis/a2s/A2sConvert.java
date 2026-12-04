@@ -54,7 +54,7 @@ public final class A2sConvert {
                     && e.get("warnings") instanceof List
                     && e.get("maxSeverity") instanceof Number;
             case "typhoon" -> e.get("lines") instanceof List;
-            // 📋 警報系14種別 (段階 4 で10種別、カバレッジ拡張で3種別、通信障害で1種別追加)。種別ごとの最小必須項目だけを
+            // 📋 警報系15種別 (段階 4 で10種別、カバレッジ拡張で3種別、通信障害で1種別、道路規制で1種別追加)。種別ごとの最小必須項目だけを
             // ここで確認し、残りは AdvisoryParser が防御的に読む (欠けた
             // 項目は落とさず空として扱う項目もあるため、検証で落とすのは
             // 「その種別として意味をなさない」場合に限る)
@@ -99,16 +99,22 @@ public final class A2sConvert {
                     && e.get("areas") instanceof List
                     && e.get("detail") instanceof String
                     && e.get("sourceUrl") instanceof String;
+            case "road-closure" -> e.get("title") instanceof String
+                    && e.get("roadName") instanceof String
+                    && e.get("section") instanceof String
+                    && e.get("status") instanceof String
+                    && e.get("time") instanceof String;
             default -> false;
         };
     }
 
-    // 📋 ハブの全19種別 (検証の対象種別。EVENT_KINDS と一致させる)
+    // 📋 ハブの全20種別 (検証の対象種別。EVENT_KINDS と一致させる)
     public static final List<String> EVENT_KINDS = List.of(
             "quake", "eew", "tsunami", "warning", "typhoon",
             "flood", "sediment", "tornado", "record-rain", "linear-rain",
             "volcano", "river", "dam", "heat", "evacuation",
-            "quake-advisory", "weather-info", "power-outage", "telecom-outage");
+            "quake-advisory", "weather-info", "power-outage", "telecom-outage",
+            "road-closure");
 
     // 📝 数値は内部形式の流儀に合わせて Double で載せる。null（不明）の項目は
     // キー自体を載せないことで、既存パーサの「欠落 = 不明」処理に乗せる
@@ -430,7 +436,7 @@ public final class A2sConvert {
                 Event ev = typhoonToEvent(e);
                 yield ev == null ? List.of() : List.of(ev);
             }
-            // 📋 警報系14種別は汎用変換 (AdvisoryParser) で1件になる。
+            // 📋 警報系15種別は汎用変換 (AdvisoryParser) で1件になる。
             // 検証を通った種別をここで落とすことはない
             default -> {
                 Event ev = AdvisoryParser.isAdvisoryKind(kind) ? AdvisoryParser.parse(e) : null;
@@ -458,6 +464,7 @@ public final class A2sConvert {
                 case "weather-info" -> "A.A.S（気象庁 気象情報）";
                 case "power-outage" -> "A.A.S（電力会社 停電情報）";
                 case "telecom-outage" -> "A.A.S（通信事業者 通信障害情報）";
+                case "road-closure" -> "A.A.S（国土交通省 道路情報提供システム・NEXCO東日本）";
                 case "evacuation" -> "A.A.S（" + AdvisoryLabels.evacuationSourceLabel(
                         Json.bool(e.get("official")), Json.str(e.get("prefName"))) + "）";
                 default -> "A.A.S（P2P地震情報・気象庁）";

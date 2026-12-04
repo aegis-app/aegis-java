@@ -92,7 +92,7 @@ public final class Engine {
         List<Event> out = new ArrayList<>();
         try { out.addAll(A2sClient.fetchWarnings(cfg.a2sUrl, cfg.a2sToken, cfg.locations)); }
         catch (Exception e) { Log.error("engine", "A2S fetchWarnings failed", e); }
-        // 📋 警報系14種別のうち REST ポーリング対象の12種別 (洪水・土砂・
+        // 📋 警報系15種別のうち REST ポーリング対象の12種別 (洪水・土砂・
         // 竜巻・記録的短時間大雨・線状降水帯・火山・熱中症・避難・
         // 地震関連臨時解説・気象情報・停電・通信障害) も
         // 気象チェックの間隔で取る。河川・ダムは状態遷移が SSE でのみ
@@ -101,7 +101,7 @@ public final class Engine {
         return out;
     }
 
-    // 📋 ブリーフィング用のイベント一式（天気予報＋A2S の全19種別＋ニュース）
+    // 📋 ブリーフィング用のイベント一式（天気予報＋A2S の全20種別＋ニュース）
     public List<Event> briefingEvents() {
         List<Future<List<Event>>> fs = new ArrayList<>();
         for (aegis.core.Location loc : cfg.locations) {
@@ -280,9 +280,9 @@ public final class Engine {
             A2sStream a2sStream = new A2sStream(cfg.a2sUrl, cfg.a2sToken, cfg.locations, this::processLocked);
             a2sStream.start();
             Runtime.getRuntime().addShutdownHook(new Thread(a2sStream::stop));
-            Log.info("engine", "A.A.S 連携: 有効 (" + cfg.a2sUrl + " が全19種別の唯一の情報源)");
+            Log.info("engine", "A.A.S 連携: 有効 (" + cfg.a2sUrl + " が全20種別の唯一の情報源)");
         } else {
-            Log.warn("engine", "A.A.S 連携: 未設定のため全19種別は取得しません (a2s_url / a2s_token または A2S_URL / A2S_TOKEN を設定してください)");
+            Log.warn("engine", "A.A.S 連携: 未設定のため全20種別は取得しません (a2s_url / a2s_token または A2S_URL / A2S_TOKEN を設定してください)");
         }
         long lastQuake = 0;
         long lastEew = 0;
