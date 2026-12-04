@@ -37,7 +37,7 @@ public final class AdvisoryLabels {
             Map.entry("dam", "ダム情報"),
             Map.entry("heat", "熱中症警戒アラート"),
             Map.entry("evacuation", "避難情報"),
-            Map.entry("quake-advisory", "地震関連臨時・解説情報"),
+            Map.entry("quake-advisory", "地震関連の臨時・解説情報"),
             Map.entry("weather-info", "気象情報"),
             Map.entry("power-outage", "停電情報"),
             Map.entry("telecom-outage", "通信障害情報"),
